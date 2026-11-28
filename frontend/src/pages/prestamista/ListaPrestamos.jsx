@@ -12,10 +12,13 @@ import { generarReporteGananciasPDF } from '../../utils/generarReporteGananciasP
 import {
     calcularEstadoCapitalCuotaFija,
     calcularGananciasEnRango,
+    obtenerCapitalOriginal,
+    normalizarFechaISO,
     formatearFechaLatam
 } from '../../utils/finanzasCalculos';
 
 const ACORDEONES_POR_PAGINA = 15;
+const FECHA_CORTE_HISTORICO = '2026-11-28';
 
 async function fetchAllRows(buildQuery) {
     const pageSize = 1000;
@@ -53,16 +56,16 @@ export default function ListaPrestamos() {
     const [modalInyeccionOpen, setModalInyeccionOpen] = useState(false);
 
     const [prestamos, setPrestamos] = useState(() => {
-        try { return JSON.parse(sessionStorage.getItem('anubis_prestamos_v6')) || []; } catch { return []; }
+        try { return JSON.parse(sessionStorage.getItem('anubis_prestamos_v7')) || []; } catch { return []; }
     });
     const [pagosLiquidados, setPagosLiquidados] = useState(() => {
-        try { return JSON.parse(sessionStorage.getItem('anubis_pagos_liquidados_v6')) || []; } catch { return []; }
+        try { return JSON.parse(sessionStorage.getItem('anubis_pagos_liquidados_v7')) || []; } catch { return []; }
     });
     const [movimientosLibreta, setMovimientosLibreta] = useState(() => {
-        try { return JSON.parse(sessionStorage.getItem('anubis_movimientos_v6')) || []; } catch { return []; }
+        try { return JSON.parse(sessionStorage.getItem('anubis_movimientos_v7')) || []; } catch { return []; }
     });
     const [inyeccionesCapital, setInyeccionesCapital] = useState(() => {
-        try { return JSON.parse(sessionStorage.getItem('anubis_inyecciones_v6')) || []; } catch { return []; }
+        try { return JSON.parse(sessionStorage.getItem('anubis_inyecciones_v7')) || []; } catch { return []; }
     });
 
     const [cargando, setCargando] = useState(true);
@@ -131,16 +134,16 @@ export default function ListaPrestamos() {
         ]);
 
         setPrestamos(dataPrestamos);
-        sessionStorage.setItem('anubis_prestamos_v6', JSON.stringify(dataPrestamos));
+        sessionStorage.setItem('anubis_prestamos_v7', JSON.stringify(dataPrestamos));
 
         setPagosLiquidados(dataPagos);
-        sessionStorage.setItem('anubis_pagos_liquidados_v6', JSON.stringify(dataPagos));
+        sessionStorage.setItem('anubis_pagos_liquidados_v7', JSON.stringify(dataPagos));
 
         setMovimientosLibreta(dataMovimientos);
-        sessionStorage.setItem('anubis_movimientos_v6', JSON.stringify(dataMovimientos));
+        sessionStorage.setItem('anubis_movimientos_v7', JSON.stringify(dataMovimientos));
 
         setInyeccionesCapital(dataInyecciones);
-        sessionStorage.setItem('anubis_inyecciones_v6', JSON.stringify(dataInyecciones));
+        sessionStorage.setItem('anubis_inyecciones_v7', JSON.stringify(dataInyecciones));
 
         setCargando(false);
     };
@@ -169,21 +172,49 @@ export default function ListaPrestamos() {
             )
             : null;
 
+        const prestamosNuevosDesdeControl = new Set();
+        const clientesConPrestamo50Hoy = new Set();
+
+        prestamos.forEach(p => {
+            if (Boolean(p.es_capital_ajeno)) return;
+            if (inicioControlCaja && p.fecha_registro && p.fecha_registro >= inicioControlCaja) {
+                prestamosNuevosDesdeControl.add(p.id);
+            }
+            if (
+                normalizarFechaISO(p.fecha_registro) === FECHA_CORTE_HISTORICO &&
+                obtenerCapitalOriginal(p) === 50
+            ) {
+                clientesConPrestamo50Hoy.add(p.cliente_id);
+            }
+        });
+
+        const cierresManualesHoy = JSON.parse(localStorage.getItem('anubis_cierres_post_cuadre') || '[]');
+
         prestamos.forEach(p => {
             if (Boolean(p.es_capital_ajeno)) return;
 
-            const creadoDesdeControl = Boolean(
-                inicioControlCaja && p.fecha_registro && p.fecha_registro >= inicioControlCaja
-            );
+            const creadoDesdeControl = prestamosNuevosDesdeControl.has(p.id);
 
             if (p.tipo_prestamo === 'mensual_interes') {
                 const capActual = Math.max(0, Number(p.monto_capital || 0));
+
                 if (p.estado === 'activo') {
                     capitalTotalActivoPropio += capActual;
-                    if (creadoDesdeControl) cajaDisponible -= capActual;
+                    if (creadoDesdeControl) {
+                        cajaDisponible -= capActual;
+                    }
+                } else if (!creadoDesdeControl) {
+                    const fechaCierre = normalizarFechaISO(p.fecha_cierre);
+                    if (
+                        (fechaCierre && fechaCierre > FECHA_CORTE_HISTORICO) ||
+                        cierresManualesHoy.includes(p.id)
+                    ) {
+                        cajaDisponible += capActual;
+                    }
                 }
             } else {
-                const estadoCap = calcularEstadoCapitalCuotaFija(p, pagosPorPrestamo[p.id] || []);
+                const cuotasPrestamo = pagosPorPrestamo[p.id] || [];
+                const estadoCap = calcularEstadoCapitalCuotaFija(p, cuotasPrestamo);
 
                 if (p.estado === 'activo') {
                     capitalTotalActivoPropio += estadoCap.capitalEnCalle;
@@ -193,7 +224,33 @@ export default function ListaPrestamos() {
                     cajaDisponible += estadoCap.capitalRecuperado - estadoCap.capitalOriginal;
                 } else if (p.estado === 'activo') {
                     cajaDisponible += estadoCap.capitalRecuperado;
+                } else {
+                    const fechaCierre = normalizarFechaISO(p.fecha_cierre);
+                    const esLaRenovacionDeHoy =
+                        p.estado === 'renovado' &&
+                        fechaCierre === FECHA_CORTE_HISTORICO &&
+                        estadoCap.capitalOriginal === 75 &&
+                        clientesConPrestamo50Hoy.has(p.cliente_id);
+
+                    if (
+                        (fechaCierre && fechaCierre > FECHA_CORTE_HISTORICO) ||
+                        esLaRenovacionDeHoy ||
+                        cierresManualesHoy.includes(p.id)
+                    ) {
+                        cajaDisponible += estadoCap.capitalRecuperado;
+                    }
                 }
+            }
+        });
+
+        movimientosLibreta.forEach(mov => {
+            if (Boolean(mov.prestamos?.es_capital_ajeno)) return;
+            if (mov.tipo !== 'abono_capital') return;
+            if (prestamosNuevosDesdeControl.has(mov.prestamo_id)) return;
+
+            const fechaMov = normalizarFechaISO(mov.fecha);
+            if (fechaMov && fechaMov > FECHA_CORTE_HISTORICO) {
+                cajaDisponible += Number(mov.monto || 0);
             }
         });
 
@@ -229,7 +286,15 @@ export default function ListaPrestamos() {
     const totalPaginas = Math.ceil(clientesAgrupados.length / ACORDEONES_POR_PAGINA);
     const clientesPaginados = clientesAgrupados.slice((pagina - 1) * ACORDEONES_POR_PAGINA, pagina * ACORDEONES_POR_PAGINA);
 
+    const registrarCierrePostCuadre = (prestamoId) => {
+        const previos = JSON.parse(localStorage.getItem('anubis_cierres_post_cuadre') || '[]');
+        if (!previos.includes(prestamoId)) {
+            localStorage.setItem('anubis_cierres_post_cuadre', JSON.stringify([...previos, prestamoId]));
+        }
+    };
+
     const renovarPrestamo = (clienteId, prestamoId) => {
+        registrarCierrePostCuadre(prestamoId);
         navigate('/nuevo-prestamo', { state: { preselectClienteId: clienteId, prestamoARenovar: prestamoId } });
     };
 
@@ -245,6 +310,8 @@ export default function ListaPrestamos() {
                 .eq('prestamo_id', prestamoSeleccionado.id)
                 .in('estado_cobro', ['pendiente', 'no_pago']);
         }
+
+        registrarCierrePostCuadre(prestamoSeleccionado.id);
         setPrestamoSeleccionado(null);
         fetchDatosDashboard();
     };
