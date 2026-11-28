@@ -1,6 +1,7 @@
 import jsPDF from 'jspdf';
 import autoTable from 'jspdf-autotable';
 import supabase from '../supabaseClient';
+import { calcularEstadoCapitalCuotaFija, formatearFechaLatam } from './finanzasCalculos';
 
 const agregarPaginacion = (doc) => {
     const pageCount = doc.internal.getNumberOfPages();
@@ -14,7 +15,7 @@ const agregarPaginacion = (doc) => {
     }
 };
 
-export const generarReporteCarteraPDF = async (prestamos, fechaDesde, fechaHasta) => {
+export const generarReporteCarteraPDF = async (prestamos, fechaDesde, fechaHasta, pagosPorPrestamo = {}) => {
     if (!prestamos || prestamos.length === 0) {
         alert("No hay préstamos registrados para este reporte.");
         return;
@@ -26,7 +27,6 @@ export const generarReporteCarteraPDF = async (prestamos, fechaDesde, fechaHasta
     if (!esModoTodosLosActivos) {
         const prestamosIds = prestamos.map(p => p.id);
         if (prestamosIds.length > 0) {
-            // CORRECCIÓN: Sumamos todo el interés histórico de estos créditos sin límite de fecha
             const { data: movimientos } = await supabase
                 .from('movimientos_mensuales')
                 .select('monto, prestamo_id')
@@ -39,6 +39,9 @@ export const generarReporteCarteraPDF = async (prestamos, fechaDesde, fechaHasta
         }
     }
 
+    const desdeFmt = esModoTodosLosActivos ? 'INICIO' : formatearFechaLatam(fechaDesde);
+    const hastaFmt = fechaHasta === 'ACTUALIDAD' ? 'ACTUALIDAD' : formatearFechaLatam(fechaHasta);
+
     const doc = new jsPDF();
     doc.setFontSize(22);
     doc.setTextColor(245, 158, 11);
@@ -49,7 +52,7 @@ export const generarReporteCarteraPDF = async (prestamos, fechaDesde, fechaHasta
     doc.text(esModoTodosLosActivos ? "Reporte de Cartera Activa Global" : "Reporte de Cartera (Corte)", 14, 28);
     doc.setFontSize(10);
     doc.setTextColor(100, 100, 100);
-    doc.text(`Desde: ${fechaDesde}   Hasta: ${fechaHasta}`, 14, 34);
+    doc.text(`Desde: ${desdeFmt}   Hasta: ${hastaFmt}`, 14, 34);
 
     const tableColumn = ["#", "Cliente", "Inicio", "Modalidad", "Fin (Est.)", "Estado", "Capital ($)", "Interés ($)"];
     const tableRows = [];
@@ -70,7 +73,7 @@ export const generarReporteCarteraPDF = async (prestamos, fechaDesde, fechaHasta
             else if (p.frecuencia === 'semanal') fecha.setDate(fecha.getDate() + 28);
             else if (p.frecuencia === 'quincenal') fecha.setDate(fecha.getDate() + 30);
             else if (p.frecuencia === 'mensual') fecha.setDate(fecha.getDate() + 30);
-            fechaFinEstimada = fecha.toISOString().split('T')[0];
+            fechaFinEstimada = formatearFechaLatam(fecha.toISOString().split('T')[0]);
         }
 
         let estadoRealParaElCorte = p.estado;
@@ -80,13 +83,25 @@ export const generarReporteCarteraPDF = async (prestamos, fechaDesde, fechaHasta
             }
         }
 
+        const capitalFila = esModoTodosLosActivos
+            ? (!esPeriodico
+                ? calcularEstadoCapitalCuotaFija(p, pagosPorPrestamo[p.id] || []).capitalEnCalle
+                : Math.max(0, Number(p.monto_capital || 0)))
+            : Math.max(0, Number(p.monto_capital || 0));
+
+        const interesFila = esModoTodosLosActivos
+            ? capitalFila * 0.20
+            : Number(p.interes_total || p.valor_cuota || 0);
+
         if (estadoRealParaElCorte === 'activo') {
-            totalCapital += Number(p.monto_capital);
-            totalInteresEsperado += Number(p.interes_total || p.valor_cuota || 0);
+            totalCapital += capitalFila;
+            totalInteresEsperado += interesFila;
         }
 
         let estadoTexto = 'Activo';
-        let interesFilaDisplay = esPeriodico ? `$${Number(p.valor_cuota || p.interes_total || 0).toFixed(2)} /mes` : `$${Number(p.interes_total || 0).toFixed(2)}`;
+        let interesFilaDisplay = esPeriodico
+            ? `$${interesFila.toFixed(2)} /mes`
+            : `$${interesFila.toFixed(2)}`;
 
         if (estadoRealParaElCorte === 'completado') {
             estadoTexto = 'Liquidado';
@@ -96,19 +111,18 @@ export const generarReporteCarteraPDF = async (prestamos, fechaDesde, fechaHasta
             if (!esPeriodico) totalInteresCobrado += Number(p.interes_total || 0);
         }
 
-        // CORRECCIÓN: Eliminamos el bloque que sobrescribía el interés a "$0.00 (Pendiente)"
-        // para que en la tabla se vea el valor real esperado que cuadra con la sumatoria final.
-
-        const modalidadTexto = esPeriodico ? 'Mensual (Interés)' : (p.frecuencia ? p.frecuencia.charAt(0).toUpperCase() + p.frecuencia.slice(1) : 'Diario');
+        const modalidadTexto = esPeriodico
+            ? 'Mensual (Interés)'
+            : (p.frecuencia ? p.frecuencia.charAt(0).toUpperCase() + p.frecuencia.slice(1) : 'Diario');
 
         tableRows.push([
             index + 1,
             p.clientes?.nombre || 'Sin nombre',
-            p.fecha_inicio,
+            formatearFechaLatam(p.fecha_inicio),
             modalidadTexto,
             fechaFinEstimada,
             estadoTexto,
-            `$${Number(p.monto_capital).toFixed(2)}`,
+            `$${capitalFila.toFixed(2)}`,
             interesFilaDisplay
         ]);
     });
@@ -139,7 +153,11 @@ export const generarReporteCarteraPDF = async (prestamos, fechaDesde, fechaHasta
 
     doc.setFontSize(10);
     doc.setTextColor(100, 100, 100);
-    doc.text(`Capital Total Prestado: $${totalCapital.toFixed(2)}`, 14, finalY + 12);
+    doc.text(
+        esModoTodosLosActivos ? `Capital Total Activo (Por Recuperar): $${totalCapital.toFixed(2)}` : `Capital Total Prestado: $${totalCapital.toFixed(2)}`,
+        14,
+        finalY + 12
+    );
 
     if (esModoTodosLosActivos) {
         doc.setFontSize(12);

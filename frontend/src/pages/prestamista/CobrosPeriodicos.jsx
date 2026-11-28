@@ -4,10 +4,8 @@ import { useAuth } from '../../context/AuthContext';
 import { Link, useNavigate } from 'react-router-dom';
 import CartulinaModal from '../../components/CartulinaModal';
 import LibretaInteresAbiertoModal from '../../components/LibretaInteresAbiertoModal';
+import { formatearFechaLatam } from '../../utils/finanzasCalculos';
 
-// ----------------------------------------------------
-// FUNCIONES ESTRICTAS EN UTC PARA EVITAR SALTOS DE DÍAS 
-// ----------------------------------------------------
 const sumarDias = (fechaBaseStr, dias) => {
     const [a, m, d] = fechaBaseStr.split('-').map(Number);
     const fecha = new Date(Date.UTC(a, m - 1, d));
@@ -25,9 +23,6 @@ const sumarMesesPreservandoDia = (fechaBaseStr, mesesAMultiplicar) => {
     return `${anioDestino}-${String(mesDestino + 1).padStart(2, '0')}-${String(diaEfectivo).padStart(2, '0')}`;
 };
 
-// ----------------------------------------------------
-// SUB-COMPONENTE: ACORDEÓN PARA GRUPOS DE PRÉSTAMOS
-// ----------------------------------------------------
 function PrestamoGrupoAcordeon({ grupo, abrirModal }) {
     const [expandido, setExpandido] = useState(false);
     const mult = grupo.prestamosAgrupados.length > 1;
@@ -56,19 +51,24 @@ function PrestamoGrupoAcordeon({ grupo, abrirModal }) {
                         {grupo.atrasado ? (
                             <>
                                 <span className="flex items-center gap-1">{grupo.mensajeAtraso}</span>
-                                <span className="text-[9px] text-red-400 mt-0.5">Vencimiento más próximo: {grupo.fechaVencimiento}</span>
+                                <span className="text-[9px] text-red-400 mt-0.5">Vencimiento más próximo: {formatearFechaLatam(grupo.fechaVencimiento)}</span>
                             </>
                         ) : (
-                            `🗓️ Próximo Pago: ${grupo.fechaVencimiento}`
+                            `🗓️ Próximo Pago: ${formatearFechaLatam(grupo.fechaVencimiento)}`
                         )}
                     </div>
 
                     {!mult && (
                         <div className="flex items-center gap-2 flex-wrap mt-2">
                             {pPrincipal.tipo_prestamo === 'mensual_interes' && (
-                                <span className={`text-[9px] font-black uppercase tracking-wider px-2 py-1 rounded border ${pPrincipal.frecuencia.startsWith('dias_') ? 'bg-emerald-100 text-emerald-800 border-emerald-200' : 'bg-purple-100 text-purple-800 border-purple-200'}`}>
-                                    {pPrincipal.frecuencia.startsWith('dias_') ? `Interés (${pPrincipal.frecuencia.split('_')[1]} Días)` : 'Interés Abierto'}
-                                </span>
+                                <>
+                                    <span className={`text-[9px] font-black uppercase tracking-wider px-2 py-1 rounded border ${pPrincipal.frecuencia.startsWith('dias_') ? 'bg-emerald-100 text-emerald-800 border-emerald-200' : 'bg-purple-100 text-purple-800 border-purple-200'}`}>
+                                        {pPrincipal.frecuencia.startsWith('dias_') ? `Interés (${pPrincipal.frecuencia.split('_')[1]} Días)` : 'Interés Abierto'}
+                                    </span>
+                                    <span className="text-[9px] font-black uppercase tracking-wider px-2 py-1 rounded bg-gray-100 text-gray-600 border border-gray-200">
+                                        Cap. Actual: ${pPrincipal.capitalActivo.toFixed(2)}
+                                    </span>
+                                </>
                             )}
                             {pPrincipal.cobrador === 'ayudante' && (
                                 <span className="text-[9px] font-black uppercase tracking-wider px-2 py-1 rounded bg-neutral-100 text-neutral-500 border border-neutral-200">Ayudante</span>
@@ -94,7 +94,6 @@ function PrestamoGrupoAcordeon({ grupo, abrirModal }) {
                 </div>
             </div>
 
-            {/* Contenido Expandible para múltiples préstamos */}
             {mult && expandido && (
                 <div className="p-3 bg-gray-50/80 border-t border-gray-100 divide-y divide-gray-200">
                     {grupo.prestamosAgrupados.map((subP) => (
@@ -110,11 +109,11 @@ function PrestamoGrupoAcordeon({ grupo, abrirModal }) {
                                 </p>
                                 <p className="text-[11px] font-bold text-amber-600 mb-1">
                                     {subP.tipo_prestamo === 'mensual_interes'
-                                        ? `Int. Ciclo: $${subP.interesCicloFijo.toFixed(2)}`
+                                        ? `Int. Ciclo: $${subP.interesCicloActual.toFixed(2)}`
                                         : `Cuota: $${subP.valor_cuota}`}
                                 </p>
                                 <p className={`text-[9px] font-bold uppercase tracking-wider ${subP.atrasado ? 'text-red-500' : 'text-gray-500'}`}>
-                                    {subP.tipo_prestamo === 'mensual_interes' ? (subP.frecuencia.startsWith('dias_') ? `Int. (${subP.frecuencia.split('_')[1]} Días)` : 'Interés Abierto') : 'Cuota Fija'} • Corte: {subP.fechaVencimiento}
+                                    {subP.tipo_prestamo === 'mensual_interes' ? (subP.frecuencia.startsWith('dias_') ? `Int. (${subP.frecuencia.split('_')[1]} Días)` : 'Interés Abierto') : 'Cuota Fija'} • Corte: {formatearFechaLatam(subP.fechaVencimiento)}
                                 </p>
                             </div>
                             <button onClick={(e) => { e.stopPropagation(); abrirModal(subP); }} className="bg-white text-amber-600 text-[10px] font-black px-3 py-2 rounded-lg hover:bg-amber-50 transition uppercase tracking-widest border border-amber-200 shadow-sm">
@@ -128,9 +127,6 @@ function PrestamoGrupoAcordeon({ grupo, abrirModal }) {
     );
 }
 
-// ----------------------------------------------------
-// VISTA PRINCIPAL
-// ----------------------------------------------------
 export default function CobrosPeriodicos() {
     const { user } = useAuth();
     const navigate = useNavigate();
@@ -176,8 +172,7 @@ export default function CobrosPeriodicos() {
                 let atrasado = false;
                 let mensajeAtraso = '';
                 let capitalActivo = parseFloat(p.monto_total);
-                // Interés fijo basado en el monto original del ciclo (no varía con abonos parciales)
-                const interesCicloFijo = parseFloat(p.monto_total) * 0.20;
+                let interesCicloActual = capitalActivo * 0.20;
 
                 if (p.tipo_prestamo === 'mensual_interes') {
                     const isFrecuenciaPorDias = p.frecuencia?.startsWith('dias_');
@@ -205,6 +200,8 @@ export default function CobrosPeriodicos() {
                         .reduce((sum, m) => sum + parseFloat(m.monto), 0);
 
                     capitalActivo = Math.max(0, capitalOriginal - abonosTotales);
+                    // Interés exacto del ciclo según el capital activo actual (descontando abonos)
+                    interesCicloActual = (capitalActivo * 0.20) / cortesPorMes;
 
                     const pagado = movimientos.filter(m => m.tipo === 'pago_interes').reduce((sum, m) => sum + parseFloat(m.monto), 0);
                     const ajustes = movimientos.filter(m => m.tipo === 'ajuste_interes').reduce((sum, m) => sum + parseFloat(m.monto), 0);
@@ -214,7 +211,6 @@ export default function CobrosPeriodicos() {
                     let capitalDelBloqueActual = capitalOriginal;
                     let interesEsteCorte = (capitalDelBloqueActual * 0.20) / cortesPorMes;
 
-                    // El corte se hace efectivo a medianoche (cuando fechaCorteEfectiva < hoyStr)
                     if (isFrecuenciaPorDias) {
                         let iteracionCorte = 1;
                         let fechaCorteEfectiva = sumarDias(p.fecha_inicio, diasFrecuencia);
@@ -284,7 +280,7 @@ export default function CobrosPeriodicos() {
                     atrasado,
                     mensajeAtraso,
                     capitalActivo,
-                    interesCicloFijo
+                    interesCicloActual
                 };
             });
             setPrestamos(procesados);
@@ -306,7 +302,7 @@ export default function CobrosPeriodicos() {
         const agrupadosPorCliente = {};
         filtrados.forEach(p => {
             const clienteId = p.clientes.id;
-            const montoMostrar = parseFloat(p.tipo_prestamo === 'mensual_interes' ? p.interesCicloFijo : p.valor_cuota);
+            const montoMostrar = parseFloat(p.tipo_prestamo === 'mensual_interes' ? p.interesCicloActual : p.valor_cuota);
 
             if (!agrupadosPorCliente[clienteId]) {
                 agrupadosPorCliente[clienteId] = {
@@ -355,10 +351,10 @@ export default function CobrosPeriodicos() {
     const abrirModal = (prestamo) => setPrestamoSeleccionado(prestamo);
     const renovarPrestamo = (clienteId, prestamoId) => navigate('/nuevo-prestamo', { state: { preselectClienteId: clienteId, prestamoARenovar: prestamoId } });
 
-    const finalizarPrestamo = async (datosLiquidacion = null) => {
-        await supabase.from('prestamos').update({ estado: 'completado', saldo_pendiente: 0 }).eq('id', prestamoSeleccionado.id);
+    const finalizarPrestamo = async () => {
+        await supabase.from('prestamos').update({ estado: 'completado', saldo_pendiente: 0, fecha_cierre: hoyStr }).eq('id', prestamoSeleccionado.id);
         if (prestamoSeleccionado.tipo_prestamo === 'cuota_fija') {
-            await supabase.from('historial_pagos').update({ estado_cobro: 'pagado', monto_recibido: prestamoSeleccionado.valor_cuota, fecha_cobro: hoyStr })
+            await supabase.from('historial_pagos').update({ estado_cobro: 'pagado', monto_recibido: prestamoSeleccionado.valor_cuota, fecha_pago_real: hoyStr })
                 .eq('prestamo_id', prestamoSeleccionado.id).in('estado_cobro', ['pendiente', 'no_pago']);
         }
         setPrestamoSeleccionado(null);

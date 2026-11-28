@@ -5,17 +5,18 @@ import { Link, useNavigate, useLocation } from 'react-router-dom';
 import CartulinaModal from '../../components/CartulinaModal';
 import LibretaInteresAbiertoModal from '../../components/LibretaInteresAbiertoModal';
 import ClienteAcordeon from '../../components/ClienteAcordeon';
+import InyeccionCapitalModal from '../../components/InyeccionCapitalModal';
 import { generarReporteCarteraPDF } from '../../utils/generarReporteCarteraPDF';
 import { generarReporteCajaPDF } from '../../utils/generarReporteCajaPDF';
 import { generarReporteGananciasPDF } from '../../utils/generarReporteGananciasPDF';
 import {
     calcularEstadoCapitalCuotaFija,
-    desglosarPagosCuotaFija
+    calcularGananciasEnRango,
+    formatearFechaLatam
 } from '../../utils/finanzasCalculos';
 
 const ACORDEONES_POR_PAGINA = 15;
 
-// Descarga todas las filas en lotes de 1000 para evitar el límite por defecto de Supabase
 async function fetchAllRows(buildQuery) {
     const pageSize = 1000;
     let from = 0;
@@ -49,15 +50,19 @@ export default function ListaPrestamos() {
     const [busqueda, setBusqueda] = useState('');
     const [pagina, setPagina] = useState(1);
     const [mostrarValores, setMostrarValores] = useState(false);
+    const [modalInyeccionOpen, setModalInyeccionOpen] = useState(false);
 
     const [prestamos, setPrestamos] = useState(() => {
-        try { return JSON.parse(sessionStorage.getItem('anubis_prestamos_v3')) || []; } catch { return []; }
+        try { return JSON.parse(sessionStorage.getItem('anubis_prestamos_v6')) || []; } catch { return []; }
     });
     const [pagosLiquidados, setPagosLiquidados] = useState(() => {
-        try { return JSON.parse(sessionStorage.getItem('anubis_pagos_liquidados_v3')) || []; } catch { return []; }
+        try { return JSON.parse(sessionStorage.getItem('anubis_pagos_liquidados_v6')) || []; } catch { return []; }
     });
     const [movimientosLibreta, setMovimientosLibreta] = useState(() => {
-        try { return JSON.parse(sessionStorage.getItem('anubis_movimientos_v3')) || []; } catch { return []; }
+        try { return JSON.parse(sessionStorage.getItem('anubis_movimientos_v6')) || []; } catch { return []; }
+    });
+    const [inyeccionesCapital, setInyeccionesCapital] = useState(() => {
+        try { return JSON.parse(sessionStorage.getItem('anubis_inyecciones_v6')) || []; } catch { return []; }
     });
 
     const [cargando, setCargando] = useState(true);
@@ -84,13 +89,13 @@ export default function ListaPrestamos() {
     const fetchDatosDashboard = async () => {
         setCargando(true);
 
-        const [dataPrestamos, dataPagos, dataMovimientos] = await Promise.all([
+        const [dataPrestamos, dataPagos, dataMovimientos, dataInyecciones] = await Promise.all([
             fetchAllRows(() =>
                 supabase
                     .from('prestamos')
                     .select(`
                         id, monto_capital, interes_total, monto_total, saldo_pendiente, 
-                        frecuencia, valor_cuota, fecha_inicio, estado, cliente_id, tipo_prestamo, cobrador, es_capital_ajeno,
+                        frecuencia, valor_cuota, fecha_inicio, fecha_cierre, fecha_registro, estado, cliente_id, tipo_prestamo, cobrador, es_capital_ajeno,
                         clientes ( id, nombre, telefono )
                     `)
                     .eq('prestamista_id', user.id)
@@ -111,21 +116,31 @@ export default function ListaPrestamos() {
                     .from('movimientos_mensuales')
                     .select(`
                         id, prestamo_id, fecha, tipo, monto,
-                        prestamos!inner ( prestamista_id, es_capital_ajeno )
+                        prestamos!inner ( prestamista_id, es_capital_ajeno, clientes ( nombre ) )
                     `)
                     .eq('prestamos.prestamista_id', user.id)
                     .in('tipo', ['pago_interes', 'abono_capital'])
+            ),
+            fetchAllRows(() =>
+                supabase
+                    .from('inyecciones_caja')
+                    .select('id, monto, fecha, nota, created_at')
+                    .eq('prestamista_id', user.id)
+                    .order('created_at', { ascending: false })
             )
         ]);
 
         setPrestamos(dataPrestamos);
-        sessionStorage.setItem('anubis_prestamos_v3', JSON.stringify(dataPrestamos));
+        sessionStorage.setItem('anubis_prestamos_v6', JSON.stringify(dataPrestamos));
 
         setPagosLiquidados(dataPagos);
-        sessionStorage.setItem('anubis_pagos_liquidados_v3', JSON.stringify(dataPagos));
+        sessionStorage.setItem('anubis_pagos_liquidados_v6', JSON.stringify(dataPagos));
 
         setMovimientosLibreta(dataMovimientos);
-        sessionStorage.setItem('anubis_movimientos_v3', JSON.stringify(dataMovimientos));
+        sessionStorage.setItem('anubis_movimientos_v6', JSON.stringify(dataMovimientos));
+
+        setInyeccionesCapital(dataInyecciones);
+        sessionStorage.setItem('anubis_inyecciones_v6', JSON.stringify(dataInyecciones));
 
         setCargando(false);
     };
@@ -139,60 +154,66 @@ export default function ListaPrestamos() {
         return mapa;
     }, [pagosLiquidados]);
 
-    const prestamosEnRango = useMemo(() => {
-        return prestamos.filter(p => p.fecha_inicio >= fechaDesde && p.fecha_inicio <= fechaHasta);
-    }, [prestamos, fechaDesde, fechaHasta]);
-
     const todosLosActivos = useMemo(() => {
         return prestamos.filter(p => p.estado === 'activo');
     }, [prestamos]);
 
     const resumenFinanciero = useMemo(() => {
-        let capitalEnCallePropio = 0;
-        let cajaDisponibleAutomatica = 0;
-        let gananciaTotalRango = 0;
+        let capitalTotalActivoPropio = 0;
+        let cajaDisponible = 0;
+
+        const inicioControlCaja = inyeccionesCapital.length > 0
+            ? inyeccionesCapital.reduce(
+                (min, item) => (item.created_at && item.created_at < min ? item.created_at : min),
+                inyeccionesCapital[0].created_at
+            )
+            : null;
 
         prestamos.forEach(p => {
-            const esAjeno = Boolean(p.es_capital_ajeno);
-            if (esAjeno) return;
+            if (Boolean(p.es_capital_ajeno)) return;
+
+            const creadoDesdeControl = Boolean(
+                inicioControlCaja && p.fecha_registro && p.fecha_registro >= inicioControlCaja
+            );
 
             if (p.tipo_prestamo === 'mensual_interes') {
+                const capActual = Math.max(0, Number(p.monto_capital || 0));
                 if (p.estado === 'activo') {
-                    capitalEnCallePropio += Math.max(0, Number(p.monto_capital || 0));
+                    capitalTotalActivoPropio += capActual;
+                    if (creadoDesdeControl) cajaDisponible -= capActual;
                 }
             } else {
-                const cuotasDelPrestamo = pagosPorPrestamo[p.id] || [];
-                const estadoCap = calcularEstadoCapitalCuotaFija(p, cuotasDelPrestamo);
+                const estadoCap = calcularEstadoCapitalCuotaFija(p, pagosPorPrestamo[p.id] || []);
 
                 if (p.estado === 'activo') {
-                    capitalEnCallePropio += estadoCap.capitalEnCalle;
-                    cajaDisponibleAutomatica += estadoCap.capitalRecuperado;
+                    capitalTotalActivoPropio += estadoCap.capitalEnCalle;
                 }
 
-                const desglose = desglosarPagosCuotaFija(p, cuotasDelPrestamo);
-                desglose.forEach(item => {
-                    if (item.fecha >= fechaDesde && item.fecha <= fechaHasta) {
-                        gananciaTotalRango += item.parteGanancia;
-                    }
-                });
+                if (creadoDesdeControl) {
+                    cajaDisponible += estadoCap.capitalRecuperado - estadoCap.capitalOriginal;
+                } else if (p.estado === 'activo') {
+                    cajaDisponible += estadoCap.capitalRecuperado;
+                }
             }
         });
 
-        movimientosLibreta.forEach(mov => {
-            const esAjeno = Boolean(mov.prestamos?.es_capital_ajeno);
-            if (esAjeno) return;
+        const totalInyectado = inyeccionesCapital.reduce((sum, i) => sum + Number(i.monto || 0), 0);
+        cajaDisponible += totalInyectado;
 
-            if (mov.tipo === 'pago_interes' && mov.fecha >= fechaDesde && mov.fecha <= fechaHasta) {
-                gananciaTotalRango += Number(mov.monto || 0);
-            }
-        });
+        const { totalGanancia } = calcularGananciasEnRango(
+            prestamos,
+            pagosPorPrestamo,
+            movimientosLibreta,
+            fechaDesde,
+            fechaHasta
+        );
 
         return {
-            capitalEnCallePropio,
-            cajaDisponible: cajaDisponibleAutomatica,
-            gananciaRango: gananciaTotalRango
+            capitalTotalActivoPropio,
+            cajaDisponible,
+            gananciaRango: totalGanancia
         };
-    }, [prestamos, pagosPorPrestamo, movimientosLibreta, fechaDesde, fechaHasta]);
+    }, [prestamos, pagosPorPrestamo, movimientosLibreta, inyeccionesCapital, fechaDesde, fechaHasta]);
 
     const clientesAgrupados = useMemo(() => {
         const mapa = {};
@@ -272,22 +293,17 @@ export default function ListaPrestamos() {
                         </div>
 
                         <div className="flex flex-wrap w-full md:w-auto gap-2">
-                            <button onClick={() => generarReporteCarteraPDF(prestamosEnRango.filter(p => !p.es_capital_ajeno), fechaDesde, fechaHasta)} className="flex-1 md:flex-none bg-white border border-gray-200 hover:bg-gray-50 text-gray-700 px-4 py-3 rounded-xl font-bold flex items-center justify-center transition-colors shadow-sm gap-1.5 h-[46px] text-[11px]" title="Préstamos creados en estas fechas (Sin Ajeno)">
-                                <svg className="w-4 h-4 text-gray-400" fill="none" stroke="currentColor" strokeWidth="1.75" viewBox="0 0 24 24"><path strokeLinecap="round" strokeLinejoin="round" d="M19 11H5m14 0a2 2 0 012 2v6a2 2 0 01-2 2H5a2 2 0 01-2-2v-6a2 2 0 012-2m14 0V9a2 2 0 00-2-2M5 11V9a2 2 0 012-2m0 0V5a2 2 0 012-2h6a2 2 0 012 2v2M7 7h10" /></svg>
-                                Cartera
-                            </button>
-
-                            <button onClick={() => generarReporteCajaPDF(fechaDesde, fechaHasta)} className="flex-1 md:flex-none bg-blue-50 border border-blue-200 hover:bg-blue-100 text-blue-700 px-4 py-3 rounded-xl font-bold flex items-center justify-center transition-colors shadow-sm gap-1.5 h-[46px] text-[11px]" title="Todo el dinero físico ingresado">
+                            <button onClick={() => generarReporteCajaPDF(fechaDesde, fechaHasta, user?.id)} className="flex-1 md:flex-none bg-blue-50 border border-blue-200 hover:bg-blue-100 text-blue-700 px-4 py-3 rounded-xl font-bold flex items-center justify-center transition-colors shadow-sm gap-1.5 h-[46px] text-[11px]" title="Cuadre diario de entradas y salidas">
                                 <svg className="w-4 h-4 text-blue-500" fill="none" stroke="currentColor" strokeWidth="1.75" viewBox="0 0 24 24"><path strokeLinecap="round" strokeLinejoin="round" d="M3 10h18M7 15h1m4 0h1m-7 4h12a3 3 0 003-3V8a3 3 0 00-3-3H6a3 3 0 00-3 3v8a3 3 0 003 3z" /></svg>
                                 Caja
                             </button>
 
-                            <button onClick={() => generarReporteGananciasPDF(fechaDesde, fechaHasta)} className="flex-1 md:flex-none bg-emerald-50 border border-emerald-200 hover:bg-emerald-100 text-emerald-700 px-4 py-3 rounded-xl font-bold flex items-center justify-center transition-colors shadow-sm gap-1.5 h-[46px] text-[11px]" title="Solo el interés neto ganado">
+                            <button onClick={() => generarReporteGananciasPDF(fechaDesde, fechaHasta, user?.id)} className="flex-1 md:flex-none bg-emerald-50 border border-emerald-200 hover:bg-emerald-100 text-emerald-700 px-4 py-3 rounded-xl font-bold flex items-center justify-center transition-colors shadow-sm gap-1.5 h-[46px] text-[11px]" title="Interés neto ganado en el periodo">
                                 <svg className="w-4 h-4 text-emerald-500" fill="none" stroke="currentColor" strokeWidth="1.75" viewBox="0 0 24 24"><path strokeLinecap="round" strokeLinejoin="round" d="M12 8c-1.657 0-3 .895-3 2s1.343 2 3 2 3 .895 3 2-1.343 2-3 2m0-8c1.11 0 2.08.402 2.599 1M12 8V7m0 1v8m0 0v1m0-1c-1.11 0-2.08-.402-2.599-1M21 12a9 9 0 11-18 0 9 9 0 0118 0z" /></svg>
                                 Ganancia
                             </button>
 
-                            <button onClick={() => generarReporteCarteraPDF(todosLosActivos.filter(p => !p.es_capital_ajeno), 'INICIO', 'ACTUALIDAD')} className="flex-1 md:flex-none bg-amber-50 border border-amber-200 hover:bg-amber-100 text-amber-700 px-4 py-3 rounded-xl font-bold flex items-center justify-center transition-colors shadow-sm gap-1.5 h-[46px] text-[11px]" title="Préstamos activos globales (Sin Ajeno)">
+                            <button onClick={() => generarReporteCarteraPDF(todosLosActivos.filter(p => !p.es_capital_ajeno), 'INICIO', 'ACTUALIDAD', pagosPorPrestamo)} className="flex-1 md:flex-none bg-amber-50 border border-amber-200 hover:bg-amber-100 text-amber-700 px-4 py-3 rounded-xl font-bold flex items-center justify-center transition-colors shadow-sm gap-1.5 h-[46px] text-[11px]" title="Respaldo de préstamos activos actuales (Sin Ajeno)">
                                 <svg className="w-4 h-4 text-amber-500" fill="none" stroke="currentColor" strokeWidth="1.75" viewBox="0 0 24 24"><path strokeLinecap="round" strokeLinejoin="round" d="M9 5H7a2 2 0 00-2 2v12a2 2 0 002 2h10a2 2 0 002-2V7a2 2 0 00-2-2h-2M9 5a2 2 0 002 2h2a2 2 0 002-2M9 5a2 2 0 012-2h2a2 2 0 012 2m-6 9l2 2 4-4" /></svg>
                                 Activos
                             </button>
@@ -296,15 +312,18 @@ export default function ListaPrestamos() {
 
                     <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 text-center">
                         <div className="bg-gray-50 p-4 rounded-xl border border-gray-200 transition-all">
-                            <p className="text-[9px] font-black text-gray-500 uppercase tracking-widest mb-1">Capital en Calle</p>
+                            <p className="text-[9px] font-black text-gray-500 uppercase tracking-widest mb-1">Capital Total Activo</p>
                             <p className={`text-xl font-black ${mostrarValores ? 'text-neutral-800' : 'text-gray-400'}`}>
-                                {mostrarValores ? `$${resumenFinanciero.capitalEnCallePropio.toFixed(2)}` : '$ ***.**'}
+                                {mostrarValores ? `$${resumenFinanciero.capitalTotalActivoPropio.toFixed(2)}` : '$ ***.**'}
                             </p>
                             <span className="block text-[9px] font-bold text-gray-400 mt-1">Por recuperar</span>
                         </div>
 
                         <div className="bg-blue-50/70 p-4 rounded-xl border border-blue-200 transition-all">
-                            <p className="text-[9px] font-black text-blue-700 uppercase tracking-widest mb-1">Caja Disponible</p>
+                            <div className="flex items-center justify-center gap-1.5 mb-1">
+                                <p className="text-[9px] font-black text-blue-700 uppercase tracking-widest">Caja Disponible</p>
+                                <button type="button" onClick={() => setModalInyeccionOpen(true)} className="bg-blue-600 hover:bg-blue-700 text-white text-[9px] font-black px-1.5 py-0.5 rounded transition" title="Inyectar capital">+</button>
+                            </div>
                             <p className={`text-xl font-black ${mostrarValores ? 'text-blue-900' : 'text-blue-300'}`}>
                                 {mostrarValores ? `$${resumenFinanciero.cajaDisponible.toFixed(2)}` : '$ ***.**'}
                             </p>
@@ -316,7 +335,9 @@ export default function ListaPrestamos() {
                             <p className={`text-xl font-black ${mostrarValores ? 'text-amber-600' : 'text-amber-300'}`}>
                                 {mostrarValores ? `$${resumenFinanciero.gananciaRango.toFixed(2)}` : '$ ***.**'}
                             </p>
-                            <span className="block text-[9px] font-bold text-amber-600/80 mt-1">Utilidad liberada</span>
+                            <span className="block text-[9px] font-bold text-amber-600/80 mt-1">
+                                {formatearFechaLatam(fechaDesde)} - {formatearFechaLatam(fechaHasta)}
+                            </span>
                         </div>
                     </div>
                 </div>
@@ -352,6 +373,17 @@ export default function ListaPrestamos() {
                     </div>
                 )}
             </div>
+
+            {modalInyeccionOpen && (
+                <InyeccionCapitalModal
+                    onClose={() => setModalInyeccionOpen(false)}
+                    prestamistaId={user?.id}
+                    inyecciones={inyeccionesCapital}
+                    onUpdate={fetchDatosDashboard}
+                    hoyStr={hoyStr}
+                    mostrarValores={mostrarValores}
+                />
+            )}
 
             {prestamoSeleccionado && (
                 prestamoSeleccionado.tipo_prestamo === 'mensual_interes' ? (

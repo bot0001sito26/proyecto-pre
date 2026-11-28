@@ -1,7 +1,12 @@
 import jsPDF from 'jspdf';
 import autoTable from 'jspdf-autotable';
 import supabase from '../supabaseClient';
-import { desglosarPagosCuotaFija } from './finanzasCalculos';
+import {
+    desglosarPagosCuotaFija,
+    obtenerCapitalOriginal,
+    normalizarFechaISO,
+    formatearFechaLatam
+} from './finanzasCalculos';
 
 const agregarPaginacion = (doc) => {
     const pageCount = doc.internal.getNumberOfPages();
@@ -15,84 +20,183 @@ const agregarPaginacion = (doc) => {
     }
 };
 
-export const generarReporteCajaPDF = async (fechaDesde, fechaHasta) => {
-    const [{ data: prestamosFijos }, { data: pagosFijos }, { data: movimientosLibreta }] = await Promise.all([
-        supabase
-            .from('prestamos')
-            .select('id, monto_total, interes_total, valor_cuota, es_capital_ajeno, clientes(nombre)')
-            .neq('tipo_prestamo', 'mensual_interes')
-            .eq('es_capital_ajeno', false),
-        supabase
-            .from('historial_pagos')
-            .select('id, prestamo_id, fecha_cobro, fecha_pago_real, monto_recibido, estado_cobro, prestamos!inner(es_capital_ajeno)')
-            .eq('estado_cobro', 'pagado')
-            .eq('prestamos.es_capital_ajeno', false),
-        supabase
-            .from('movimientos_mensuales')
-            .select('fecha, tipo, monto, prestamos!inner(es_capital_ajeno, clientes(nombre))')
-            .in('tipo', ['pago_interes', 'abono_capital'])
-            .eq('prestamos.es_capital_ajeno', false)
-            .gte('fecha', fechaDesde)
-            .lte('fecha', fechaHasta)
+async function fetchAllRows(buildQuery) {
+    const pageSize = 1000;
+    let from = 0;
+    let allData = [];
+    while (true) {
+        const { data, error } = await buildQuery().range(from, from + pageSize - 1);
+        if (error || !data) break;
+        allData = allData.concat(data);
+        if (data.length < pageSize) break;
+        from += pageSize;
+    }
+    return allData;
+}
+
+export const generarReporteCajaPDF = async (fechaDesde, fechaHasta, prestamistaId = null) => {
+    const desdeISO = normalizarFechaISO(fechaDesde);
+    const hastaISO = normalizarFechaISO(fechaHasta);
+
+    const [prestamosPropios, pagosFijos, movimientosLibreta, inyecciones] = await Promise.all([
+        fetchAllRows(() => {
+            let q = supabase
+                .from('prestamos')
+                .select('id, tipo_prestamo, monto_capital, monto_total, interes_total, valor_cuota, fecha_inicio, fecha_cierre, es_capital_ajeno, clientes(nombre)')
+                .not('es_capital_ajeno', 'is', true);
+            if (prestamistaId) q = q.eq('prestamista_id', prestamistaId);
+            return q;
+        }),
+        fetchAllRows(() => {
+            let q = supabase
+                .from('historial_pagos')
+                .select('id, prestamo_id, fecha_cobro, fecha_pago_real, monto_recibido, estado_cobro, prestamos!inner(prestamista_id, es_capital_ajeno)')
+                .in('estado_cobro', ['pagado', 'renovado'])
+                .not('prestamos.es_capital_ajeno', 'is', true);
+            if (prestamistaId) q = q.eq('prestamos.prestamista_id', prestamistaId);
+            return q;
+        }),
+        fetchAllRows(() => {
+            let q = supabase
+                .from('movimientos_mensuales')
+                .select('fecha, tipo, monto, prestamos!inner(prestamista_id, es_capital_ajeno, clientes(nombre))')
+                .in('tipo', ['pago_interes', 'abono_capital'])
+                .not('prestamos.es_capital_ajeno', 'is', true);
+            if (prestamistaId) q = q.eq('prestamos.prestamista_id', prestamistaId);
+            return q;
+        }),
+        fetchAllRows(() => {
+            let q = supabase
+                .from('inyecciones_caja')
+                .select('fecha, monto, nota');
+            if (prestamistaId) q = q.eq('prestamista_id', prestamistaId);
+            return q;
+        })
     ]);
 
-    const transacciones = [];
+    const movimientos = [];
     let totalCapitalRecuperado = 0;
     let totalInteresCobrado = 0;
+    let totalInyectado = 0;
+    let totalCruceRenovacion = 0;
+    let totalSalidasPrestamos = 0;
 
-    if (prestamosFijos && pagosFijos) {
-        const pagosPorPrestamo = {};
-        pagosFijos.forEach(p => {
-            if (!pagosPorPrestamo[p.prestamo_id]) pagosPorPrestamo[p.prestamo_id] = [];
-            pagosPorPrestamo[p.prestamo_id].push(p);
-        });
+    const pagosPorPrestamo = {};
+    pagosFijos.forEach(p => {
+        if (!pagosPorPrestamo[p.prestamo_id]) pagosPorPrestamo[p.prestamo_id] = [];
+        pagosPorPrestamo[p.prestamo_id].push(p);
+    });
 
-        prestamosFijos.forEach(prestamo => {
+    prestamosPropios.forEach(prestamo => {
+        const clienteNombre = prestamo.clientes?.nombre || 'Desconocido';
+
+        // 1. Entradas por cuotas (solo créditos de cuota fija)
+        if (prestamo.tipo_prestamo !== 'mensual_interes') {
             const desglose = desglosarPagosCuotaFija(prestamo, pagosPorPrestamo[prestamo.id] || []);
             desglose.forEach(item => {
-                if (item.fecha >= fechaDesde && item.fecha <= fechaHasta) {
-                    totalCapitalRecuperado += item.parteCapital;
-                    totalInteresCobrado += item.parteGanancia;
+                if (item.fecha >= desdeISO && item.fecha <= hastaISO) {
+                    if (item.esRenovacion) {
+                        totalCruceRenovacion += item.monto;
+                        movimientos.push({
+                            fecha: item.fecha,
+                            orden: 1,
+                            cliente: clienteNombre,
+                            detalle: 'Cruce por Renovación',
+                            esSalida: false,
+                            monto: item.monto
+                        });
+                    } else {
+                        totalCapitalRecuperado += item.parteCapital;
+                        totalInteresCobrado += item.parteGanancia;
 
-                    let etiquetaTipo = 'Cuota (Capital)';
-                    if (item.parteCapital > 0 && item.parteGanancia > 0) etiquetaTipo = 'Cuota (Cap. + Int.)';
-                    else if (item.parteGanancia > 0) etiquetaTipo = 'Cuota (Ganancia)';
+                        let etiquetaTipo = 'Cuota (Capital)';
+                        if (item.parteCapital > 0 && item.parteGanancia > 0) etiquetaTipo = 'Cuota (Cap. + Int.)';
+                        else if (item.parteGanancia > 0) etiquetaTipo = 'Cuota (Ganancia)';
 
-                    transacciones.push({
-                        fecha: item.fecha,
-                        cliente: prestamo.clientes?.nombre || 'Desconocido',
-                        tipo: etiquetaTipo,
-                        monto: item.monto
-                    });
+                        movimientos.push({
+                            fecha: item.fecha,
+                            orden: 1,
+                            cliente: clienteNombre,
+                            detalle: etiquetaTipo,
+                            esSalida: false,
+                            monto: item.monto
+                        });
+                    }
                 }
             });
-        });
-    }
+        }
 
-    if (movimientosLibreta) {
-        movimientosLibreta.forEach(m => {
+        // 2. Salidas por entrega de préstamos nuevos / renovados en el rango
+        const fechaEntrega = normalizarFechaISO(prestamo.fecha_inicio);
+        if (fechaEntrega && fechaEntrega >= desdeISO && fechaEntrega <= hastaISO) {
+            const capitalEntregado = obtenerCapitalOriginal(prestamo);
+            if (capitalEntregado > 0) {
+                totalSalidasPrestamos += capitalEntregado;
+                movimientos.push({
+                    fecha: fechaEntrega,
+                    orden: 2,
+                    cliente: clienteNombre,
+                    detalle: 'Préstamo Entregado',
+                    esSalida: true,
+                    monto: capitalEntregado
+                });
+            }
+        }
+    });
+
+    // 3. Entradas de libreta (intereses y abonos a capital)
+    movimientosLibreta.forEach(m => {
+        const fechaMov = normalizarFechaISO(m.fecha);
+        if (fechaMov >= desdeISO && fechaMov <= hastaISO) {
             const monto = Number(m.monto || 0);
             const esInteres = m.tipo === 'pago_interes';
-
             if (esInteres) totalInteresCobrado += monto;
             else totalCapitalRecuperado += monto;
 
-            transacciones.push({
-                fecha: m.fecha,
+            movimientos.push({
+                fecha: fechaMov,
+                orden: 1,
                 cliente: m.prestamos?.clientes?.nombre || 'Desconocido',
-                tipo: esInteres ? 'Pago de Interés' : 'Abono a Capital',
+                detalle: esInteres ? 'Pago de Interés' : 'Abono a Capital',
+                esSalida: false,
                 monto
             });
-        });
-    }
+        }
+    });
 
-    if (transacciones.length === 0) {
-        alert("No hay ingresos propios registrados en este rango de fechas.");
+    // 4. Inyecciones de capital propio
+    inyecciones.forEach(iny => {
+        const fechaIny = normalizarFechaISO(iny.fecha);
+        if (fechaIny >= desdeISO && fechaIny <= hastaISO) {
+            const monto = Number(iny.monto || 0);
+            totalInyectado += monto;
+            movimientos.push({
+                fecha: fechaIny,
+                orden: 0,
+                cliente: iny.nota || 'Aporte propio',
+                detalle: 'Inyección de Capital',
+                esSalida: false,
+                monto
+            });
+        }
+    });
+
+    if (movimientos.length === 0) {
+        alert("No hay movimientos de caja propios registrados en este rango de fechas.");
         return;
     }
 
-    transacciones.sort((a, b) => a.fecha.localeCompare(b.fecha));
-    const totalGeneral = totalCapitalRecuperado + totalInteresCobrado;
+    movimientos.sort((a, b) => {
+        const cmpFecha = a.fecha.localeCompare(b.fecha);
+        return cmpFecha !== 0 ? cmpFecha : a.orden - b.orden;
+    });
+
+    const totalEntradasEfectivo = totalCapitalRecuperado + totalInteresCobrado + totalInyectado;
+    const totalEntradasConCruce = totalEntradasEfectivo + totalCruceRenovacion;
+    const flujoNeto = totalEntradasConCruce - totalSalidasPrestamos;
+
+    const desdeFmt = formatearFechaLatam(desdeISO);
+    const hastaFmt = formatearFechaLatam(hastaISO);
 
     const doc = new jsPDF();
     doc.setFontSize(22);
@@ -101,27 +205,45 @@ export const generarReporteCajaPDF = async (fechaDesde, fechaHasta) => {
 
     doc.setFontSize(12);
     doc.setTextColor(50, 50, 50);
-    doc.text("Reporte de Ingresos a Caja Única (Dinero Propio)", 14, 28);
+    doc.text("Cuadre de Caja (Entradas y Salidas - Dinero Propio)", 14, 28);
     doc.setFontSize(10);
     doc.setTextColor(100, 100, 100);
-    doc.text(`Desde: ${fechaDesde}   Hasta: ${fechaHasta}`, 14, 34);
+    doc.text(`Desde: ${desdeFmt}   Hasta: ${hastaFmt}`, 14, 34);
 
+    // Bloque resumen
     doc.setFillColor(249, 250, 251);
-    doc.rect(14, 40, 182, 22, 'F');
-    doc.setFontSize(10);
-    doc.setTextColor(50, 50, 50);
-    doc.text(`Total Físico Ingresado a Caja: $${totalGeneral.toFixed(2)}`, 18, 47);
-    doc.setFontSize(9);
-    doc.setTextColor(100, 100, 100);
-    doc.text(`Capital Recuperado (Rotativo): $${totalCapitalRecuperado.toFixed(2)}   |   Interés Liberado (Ganancia): $${totalInteresCobrado.toFixed(2)}`, 18, 55);
+    doc.rect(14, 40, 182, 26, 'F');
 
-    const tableColumn = ["#", "Fecha", "Cliente", "Destino en Caja", "Monto ($)"];
-    const tableRows = transacciones.map((t, index) => [
-        index + 1, t.fecha, t.cliente, t.tipo, `$${t.monto.toFixed(2)}`
+    doc.setFontSize(9.5);
+    doc.setTextColor(22, 163, 74);
+    doc.text(`Entradas (+): $${totalEntradasConCruce.toFixed(2)}`, 18, 47);
+
+    doc.setTextColor(220, 38, 38);
+    doc.text(`Salidas (-): $${totalSalidasPrestamos.toFixed(2)}`, 82, 47);
+
+    doc.setFontSize(10.5);
+    doc.setTextColor(flujoNeto >= 0 ? 22 : 220, flujoNeto >= 0 ? 163 : 38, flujoNeto >= 0 ? 74 : 38);
+    const signoNeto = flujoNeto >= 0 ? '+' : '-';
+    doc.text(`Flujo Neto: ${signoNeto}$${Math.abs(flujoNeto).toFixed(2)}`, 142, 47);
+
+    doc.setFontSize(8.5);
+    doc.setTextColor(100, 100, 100);
+    const resumenDetalle = totalCruceRenovacion > 0
+        ? `Cap. Recup.: $${totalCapitalRecuperado.toFixed(2)}  |  Interés: $${totalInteresCobrado.toFixed(2)}  |  Inyec.: $${totalInyectado.toFixed(2)}  |  Cruce Renov.: $${totalCruceRenovacion.toFixed(2)}`
+        : `Cap. Recuperado: $${totalCapitalRecuperado.toFixed(2)}  |  Interés Cobrado: $${totalInteresCobrado.toFixed(2)}  |  Inyecciones: $${totalInyectado.toFixed(2)}`;
+    doc.text(resumenDetalle, 18, 58);
+
+    const tableColumn = ["#", "Fecha", "Cliente / Concepto", "Movimiento", "Monto ($)"];
+    const tableRows = movimientos.map((m, index) => [
+        index + 1,
+        formatearFechaLatam(m.fecha),
+        m.cliente,
+        m.detalle,
+        `${m.esSalida ? '-' : '+'}$${m.monto.toFixed(2)}`
     ]);
 
     autoTable(doc, {
-        startY: 68,
+        startY: 72,
         head: [tableColumn],
         body: tableRows,
         theme: 'grid',
@@ -129,19 +251,30 @@ export const generarReporteCajaPDF = async (fechaDesde, fechaHasta) => {
         styles: { fontSize: 9, cellPadding: 3 },
         alternateRowStyles: { fillColor: [250, 250, 250] },
         columnStyles: {
-            0: { cellWidth: 12 }, 1: { cellWidth: 25 }, 2: { cellWidth: 70 },
-            3: { cellWidth: 40 }, 4: { cellWidth: 25, fontStyle: 'bold' }
+            0: { cellWidth: 12 },
+            1: { cellWidth: 25 },
+            2: { cellWidth: 68 },
+            3: { cellWidth: 42 },
+            4: { cellWidth: 25, fontStyle: 'bold', halign: 'right' }
         },
         didParseCell: function (data) {
-            if (data.section === 'body' && data.column.index === 3) {
-                const tipo = data.cell.raw;
-                if (tipo.includes('Ganancia') || tipo === 'Pago de Interés') data.cell.styles.textColor = [22, 163, 74];
-                else if (tipo.includes('Cap. + Int.')) data.cell.styles.textColor = [217, 119, 6];
-                else data.cell.styles.textColor = [37, 99, 235];
+            if (data.section === 'body') {
+                const detalle = data.row.raw[3];
+                if (data.column.index === 3 || data.column.index === 4) {
+                    if (detalle === 'Préstamo Entregado') {
+                        data.cell.styles.textColor = [220, 38, 38];
+                    } else if (detalle === 'Cruce por Renovación') {
+                        data.cell.styles.textColor = [217, 119, 6];
+                    } else if (detalle.includes('Ganancia') || detalle === 'Pago de Interés') {
+                        data.cell.styles.textColor = [22, 163, 74];
+                    } else {
+                        data.cell.styles.textColor = [37, 99, 235];
+                    }
+                }
             }
         }
     });
 
     agregarPaginacion(doc);
-    doc.save(`Anubis_Caja_${fechaDesde}_a_${fechaHasta}.pdf`);
+    doc.save(`Anubis_Cuadre_Caja_${desdeISO}_a_${hastaISO}.pdf`);
 };

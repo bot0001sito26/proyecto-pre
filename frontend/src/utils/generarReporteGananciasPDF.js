@@ -1,7 +1,7 @@
 import jsPDF from 'jspdf';
 import autoTable from 'jspdf-autotable';
 import supabase from '../supabaseClient';
-import { desglosarPagosCuotaFija } from './finanzasCalculos';
+import { calcularGananciasEnRango, formatearFechaLatam } from './finanzasCalculos';
 
 const agregarPaginacion = (doc) => {
     const pageCount = doc.internal.getNumberOfPages();
@@ -15,75 +15,74 @@ const agregarPaginacion = (doc) => {
     }
 };
 
-export const generarReporteGananciasPDF = async (fechaDesde, fechaHasta) => {
-    const [{ data: prestamosFijos }, { data: pagosFijos }, { data: movimientos }] = await Promise.all([
-        supabase
-            .from('prestamos')
-            .select('id, monto_total, interes_total, valor_cuota, es_capital_ajeno, clientes(nombre)')
-            .neq('tipo_prestamo', 'mensual_interes')
-            .eq('es_capital_ajeno', false),
-        supabase
-            .from('historial_pagos')
-            .select('id, prestamo_id, fecha_cobro, fecha_pago_real, monto_recibido, estado_cobro, prestamos!inner(es_capital_ajeno)')
-            .in('estado_cobro', ['pagado', 'renovado'])
-            .eq('prestamos.es_capital_ajeno', false),
-        supabase
-            .from('movimientos_mensuales')
-            .select('fecha, monto, prestamos!inner(es_capital_ajeno, clientes(nombre))')
-            .eq('tipo', 'pago_interes')
-            .eq('prestamos.es_capital_ajeno', false)
-            .gte('fecha', fechaDesde)
-            .lte('fecha', fechaHasta)
+async function fetchAllRows(buildQuery) {
+    const pageSize = 1000;
+    let from = 0;
+    let allData = [];
+    while (true) {
+        const { data, error } = await buildQuery().range(from, from + pageSize - 1);
+        if (error || !data) break;
+        allData = allData.concat(data);
+        if (data.length < pageSize) break;
+        from += pageSize;
+    }
+    return allData;
+}
+
+export const generarReporteGananciasPDF = async (fechaDesde, fechaHasta, prestamistaId = null) => {
+    const [prestamosFijos, pagosFijos, movimientos] = await Promise.all([
+        fetchAllRows(() => {
+            let q = supabase
+                .from('prestamos')
+                .select('id, monto_capital, monto_total, interes_total, valor_cuota, fecha_cierre, tipo_prestamo, es_capital_ajeno, clientes(nombre)')
+                .neq('tipo_prestamo', 'mensual_interes')
+                .not('es_capital_ajeno', 'is', true);
+            if (prestamistaId) q = q.eq('prestamista_id', prestamistaId);
+            return q;
+        }),
+        fetchAllRows(() => {
+            let q = supabase
+                .from('historial_pagos')
+                .select('id, prestamo_id, fecha_cobro, fecha_pago_real, monto_recibido, estado_cobro, prestamos!inner(prestamista_id, es_capital_ajeno)')
+                .in('estado_cobro', ['pagado', 'renovado'])
+                .not('prestamos.es_capital_ajeno', 'is', true);
+            if (prestamistaId) q = q.eq('prestamos.prestamista_id', prestamistaId);
+            return q;
+        }),
+        fetchAllRows(() => {
+            let q = supabase
+                .from('movimientos_mensuales')
+                .select('fecha, tipo, monto, prestamos!inner(prestamista_id, es_capital_ajeno, clientes(nombre))')
+                .eq('tipo', 'pago_interes')
+                .not('prestamos.es_capital_ajeno', 'is', true)
+                .gte('fecha', fechaDesde)
+                .lte('fecha', fechaHasta);
+            if (prestamistaId) q = q.eq('prestamos.prestamista_id', prestamistaId);
+            return q;
+        })
     ]);
 
-    const transacciones = [];
-    let totalGanancia = 0;
+    const pagosPorPrestamo = {};
+    pagosFijos.forEach(p => {
+        if (!pagosPorPrestamo[p.prestamo_id]) pagosPorPrestamo[p.prestamo_id] = [];
+        pagosPorPrestamo[p.prestamo_id].push(p);
+    });
 
-    if (prestamosFijos && pagosFijos) {
-        const pagosPorPrestamo = {};
-        pagosFijos.forEach(p => {
-            if (!pagosPorPrestamo[p.prestamo_id]) pagosPorPrestamo[p.prestamo_id] = [];
-            pagosPorPrestamo[p.prestamo_id].push(p);
-        });
-
-        prestamosFijos.forEach(prestamo => {
-            const desglose = desglosarPagosCuotaFija(prestamo, pagosPorPrestamo[prestamo.id] || []);
-            desglose.forEach(item => {
-                if (item.parteGanancia > 0 && item.fecha >= fechaDesde && item.fecha <= fechaHasta) {
-                    totalGanancia += item.parteGanancia;
-                    transacciones.push({
-                        fecha: item.fecha,
-                        cliente: prestamo.clientes?.nombre || 'Desconocido',
-                        concepto: item.esRenovacion
-                            ? 'Crédito Fijo (Ganancia liberada en renovación)'
-                            : 'Cuota Fija (Excedente tras cubrir capital)',
-                        monto: item.parteGanancia
-                    });
-                }
-            });
-        });
-    }
-
-    if (movimientos) {
-        movimientos.forEach(mov => {
-            const interes = Number(mov.monto);
-            totalGanancia += interes;
-
-            transacciones.push({
-                fecha: mov.fecha,
-                cliente: mov.prestamos?.clientes?.nombre || 'Desconocido',
-                concepto: 'Pago de Interés (Libreta)',
-                monto: interes
-            });
-        });
-    }
+    const { totalGanancia, transacciones } = calcularGananciasEnRango(
+        prestamosFijos,
+        pagosPorPrestamo,
+        movimientos,
+        fechaDesde,
+        fechaHasta
+    );
 
     if (transacciones.length === 0) {
         alert("No hay ganancias liberadas en este rango de fechas.");
         return;
     }
 
-    transacciones.sort((a, b) => a.fecha.localeCompare(b.fecha));
+    const desdeFmt = formatearFechaLatam(fechaDesde);
+    const hastaFmt = formatearFechaLatam(fechaHasta);
 
     const doc = new jsPDF();
     doc.setFontSize(22);
@@ -95,7 +94,7 @@ export const generarReporteGananciasPDF = async (fechaDesde, fechaHasta) => {
     doc.text("Reporte de Ganancias (Interés Realizado)", 14, 28);
     doc.setFontSize(10);
     doc.setTextColor(100, 100, 100);
-    doc.text(`Desde: ${fechaDesde}   Hasta: ${fechaHasta}`, 14, 34);
+    doc.text(`Desde: ${desdeFmt}   Hasta: ${hastaFmt}`, 14, 34);
 
     doc.setFillColor(254, 252, 232);
     doc.rect(14, 40, 182, 16, 'F');
@@ -106,7 +105,7 @@ export const generarReporteGananciasPDF = async (fechaDesde, fechaHasta) => {
     const tableColumn = ["#", "Fecha", "Cliente", "Concepto (Origen de Ganancia)", "Interés ($)"];
     const tableRows = transacciones.map((t, index) => [
         index + 1,
-        t.fecha,
+        formatearFechaLatam(t.fecha),
         t.cliente,
         t.concepto,
         `$${t.monto.toFixed(2)}`
