@@ -12,7 +12,6 @@ import { generarReporteGananciasPDF } from '../../utils/generarReporteGananciasP
 import {
     calcularEstadoCapitalCuotaFija,
     calcularGananciasEnRango,
-    obtenerCapitalOriginal,
     normalizarFechaISO,
     formatearFechaLatam
 } from '../../utils/finanzasCalculos';
@@ -36,6 +35,29 @@ async function fetchAllRows(buildQuery) {
     return allData;
 }
 
+const obtenerFechaCierreEfectiva = (prestamo, cuotas = [], movimientos = []) => {
+    const cierreDirecto = normalizarFechaISO(prestamo.fecha_cierre);
+    if (cierreDirecto) return cierreDirecto;
+
+    if (prestamo.tipo_prestamo === 'mensual_interes') {
+        let maxFechaMov = '';
+        movimientos.forEach(m => {
+            if (m.prestamo_id === prestamo.id) {
+                const f = normalizarFechaISO(m.fecha);
+                if (f && f > maxFechaMov) maxFechaMov = f;
+            }
+        });
+        return maxFechaMov;
+    }
+
+    let maxFechaPago = '';
+    cuotas.forEach(c => {
+        const f = normalizarFechaISO(c.fecha_pago_real || c.fecha_cobro);
+        if (f && f > maxFechaPago) maxFechaPago = f;
+    });
+    return maxFechaPago;
+};
+
 export default function ListaPrestamos() {
     const { user } = useAuth();
     const navigate = useNavigate();
@@ -56,16 +78,16 @@ export default function ListaPrestamos() {
     const [modalInyeccionOpen, setModalInyeccionOpen] = useState(false);
 
     const [prestamos, setPrestamos] = useState(() => {
-        try { return JSON.parse(sessionStorage.getItem('anubis_prestamos_v7')) || []; } catch { return []; }
+        try { return JSON.parse(sessionStorage.getItem('anubis_prestamos_v9')) || []; } catch { return []; }
     });
     const [pagosLiquidados, setPagosLiquidados] = useState(() => {
-        try { return JSON.parse(sessionStorage.getItem('anubis_pagos_liquidados_v7')) || []; } catch { return []; }
+        try { return JSON.parse(sessionStorage.getItem('anubis_pagos_liquidados_v9')) || []; } catch { return []; }
     });
     const [movimientosLibreta, setMovimientosLibreta] = useState(() => {
-        try { return JSON.parse(sessionStorage.getItem('anubis_movimientos_v7')) || []; } catch { return []; }
+        try { return JSON.parse(sessionStorage.getItem('anubis_movimientos_v9')) || []; } catch { return []; }
     });
     const [inyeccionesCapital, setInyeccionesCapital] = useState(() => {
-        try { return JSON.parse(sessionStorage.getItem('anubis_inyecciones_v7')) || []; } catch { return []; }
+        try { return JSON.parse(sessionStorage.getItem('anubis_inyecciones_v9')) || []; } catch { return []; }
     });
 
     const [cargando, setCargando] = useState(true);
@@ -134,16 +156,16 @@ export default function ListaPrestamos() {
         ]);
 
         setPrestamos(dataPrestamos);
-        sessionStorage.setItem('anubis_prestamos_v7', JSON.stringify(dataPrestamos));
+        sessionStorage.setItem('anubis_prestamos_v9', JSON.stringify(dataPrestamos));
 
         setPagosLiquidados(dataPagos);
-        sessionStorage.setItem('anubis_pagos_liquidados_v7', JSON.stringify(dataPagos));
+        sessionStorage.setItem('anubis_pagos_liquidados_v9', JSON.stringify(dataPagos));
 
         setMovimientosLibreta(dataMovimientos);
-        sessionStorage.setItem('anubis_movimientos_v7', JSON.stringify(dataMovimientos));
+        sessionStorage.setItem('anubis_movimientos_v9', JSON.stringify(dataMovimientos));
 
         setInyeccionesCapital(dataInyecciones);
-        sessionStorage.setItem('anubis_inyecciones_v7', JSON.stringify(dataInyecciones));
+        sessionStorage.setItem('anubis_inyecciones_v9', JSON.stringify(dataInyecciones));
 
         setCargando(false);
     };
@@ -171,20 +193,20 @@ export default function ListaPrestamos() {
                 inyeccionesCapital[0].created_at
             )
             : null;
+        const inicioControlISO = normalizarFechaISO(inicioControlCaja);
 
         const prestamosNuevosDesdeControl = new Set();
-        const clientesConPrestamo50Hoy = new Set();
+        const clientesConNuevoPrestamoHoy = new Set();
 
         prestamos.forEach(p => {
             if (Boolean(p.es_capital_ajeno)) return;
-            if (inicioControlCaja && p.fecha_registro && p.fecha_registro >= inicioControlCaja) {
+            const fechaRegISO = normalizarFechaISO(p.fecha_registro);
+
+            if (inicioControlISO && fechaRegISO && fechaRegISO >= inicioControlISO) {
                 prestamosNuevosDesdeControl.add(p.id);
             }
-            if (
-                normalizarFechaISO(p.fecha_registro) === FECHA_CORTE_HISTORICO &&
-                obtenerCapitalOriginal(p) === 50
-            ) {
-                clientesConPrestamo50Hoy.add(p.cliente_id);
+            if (fechaRegISO === FECHA_CORTE_HISTORICO) {
+                clientesConNuevoPrestamoHoy.add(p.cliente_id);
             }
         });
 
@@ -204,7 +226,7 @@ export default function ListaPrestamos() {
                         cajaDisponible -= capActual;
                     }
                 } else if (!creadoDesdeControl) {
-                    const fechaCierre = normalizarFechaISO(p.fecha_cierre);
+                    const fechaCierre = obtenerFechaCierreEfectiva(p, [], movimientosLibreta);
                     if (
                         (fechaCierre && fechaCierre > FECHA_CORTE_HISTORICO) ||
                         cierresManualesHoy.includes(p.id)
@@ -225,16 +247,14 @@ export default function ListaPrestamos() {
                 } else if (p.estado === 'activo') {
                     cajaDisponible += estadoCap.capitalRecuperado;
                 } else {
-                    const fechaCierre = normalizarFechaISO(p.fecha_cierre);
-                    const esLaRenovacionDeHoy =
-                        p.estado === 'renovado' &&
+                    const fechaCierre = obtenerFechaCierreEfectiva(p, cuotasPrestamo);
+                    const esCierreConNuevoPrestamoHoy =
                         fechaCierre === FECHA_CORTE_HISTORICO &&
-                        estadoCap.capitalOriginal === 75 &&
-                        clientesConPrestamo50Hoy.has(p.cliente_id);
+                        clientesConNuevoPrestamoHoy.has(p.cliente_id);
 
                     if (
                         (fechaCierre && fechaCierre > FECHA_CORTE_HISTORICO) ||
-                        esLaRenovacionDeHoy ||
+                        esCierreConNuevoPrestamoHoy ||
                         cierresManualesHoy.includes(p.id)
                     ) {
                         cajaDisponible += estadoCap.capitalRecuperado;

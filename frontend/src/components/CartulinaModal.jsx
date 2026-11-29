@@ -4,18 +4,31 @@ import ConfirmModal from './ConfirmModal';
 import { generarCartulinaPDF } from '../utils/generarCartulinaPDF';
 import { calcularEstadoCapitalCuotaFija } from '../utils/finanzasCalculos';
 
+const registrarCierrePostCuadre = (prestamoId) => {
+    if (!prestamoId) return;
+    try {
+        const previos = JSON.parse(localStorage.getItem('anubis_cierres_post_cuadre') || '[]');
+        if (!previos.includes(prestamoId)) {
+            localStorage.setItem('anubis_cierres_post_cuadre', JSON.stringify([...previos, prestamoId]));
+        }
+    } catch {
+        // Ignorar errores de almacenamiento local
+    }
+};
+
 export default function CartulinaModal({ prestamo, onClose, onRenovar, onFinalizar, onUpdate, fechaRuta, fechaDesde, fechaHasta }) {
     const [cuotas, setCuotas] = useState([]);
     const [cargando, setCargando] = useState(true);
     const [cuotaParaNota, setCuotaParaNota] = useState(null);
 
     const [cobradorLocal, setCobradorLocal] = useState(prestamo?.cobrador || 'principal');
+    const [estadoPrestamoLocal, setEstadoPrestamoLocal] = useState(prestamo?.estado || 'activo');
     const [modalConf, setModalConf] = useState({ isOpen: false, titulo: '', mensaje: '', accion: null });
 
     const [verMotivos, setVerMotivos] = useState(false);
     const [verCapital, setVerCapital] = useState(false);
 
-    const esActivo = prestamo?.estado === 'activo';
+    const esActivo = estadoPrestamoLocal === 'activo';
 
     const getFechaLocal = () => new Date(new Date().getTime() - new Date().getTimezoneOffset() * 60000).toISOString().split('T')[0];
     const hoyStr = getFechaLocal();
@@ -31,9 +44,10 @@ export default function CartulinaModal({ prestamo, onClose, onRenovar, onFinaliz
         if (prestamo?.id) {
             fetchCuotas();
             setCobradorLocal(prestamo.cobrador || 'principal');
+            setEstadoPrestamoLocal(prestamo.estado || 'activo');
             setCuotaParaNota(null);
         }
-    }, [prestamo?.id]);
+    }, [prestamo?.id, prestamo?.estado]);
 
     const mostrarAlerta = (titulo, mensaje) => {
         setModalConf({
@@ -107,7 +121,18 @@ export default function CartulinaModal({ prestamo, onClose, onRenovar, onFinaliz
         const fechaPagoReal = nuevoEstado === 'pagado' ? fechaOperacion : null;
         const fechaRegistroExacta = nuevoEstado === 'pagado' ? getTimestampLocalSQL() : null;
 
-        setCuotas(prev => prev.map(c => c.id === cuota.id ? { ...c, estado_cobro: nuevoEstado, monto_recibido: monto, fecha_pago_real: fechaPagoReal, fecha_registro: fechaRegistroExacta } : c));
+        const cuotasActualizadas = cuotas.map(c =>
+            c.id === cuota.id
+                ? {
+                    ...c,
+                    estado_cobro: nuevoEstado,
+                    monto_recibido: monto,
+                    fecha_pago_real: fechaPagoReal,
+                    fecha_registro: fechaRegistroExacta
+                }
+                : c
+        );
+        setCuotas(cuotasActualizadas);
 
         const { error } = await supabase.from('historial_pagos').update({
             estado_cobro: nuevoEstado,
@@ -116,11 +141,40 @@ export default function CartulinaModal({ prestamo, onClose, onRenovar, onFinaliz
             fecha_registro: fechaRegistroExacta
         }).eq('id', cuota.id);
 
-        if (!error && onUpdate) {
-            onUpdate();
-        } else if (error) {
+        if (error) {
             fetchCuotas();
+            return;
         }
+
+        const todasLiquidadas =
+            cuotasActualizadas.length > 0 &&
+            cuotasActualizadas.every(c => c.estado_cobro === 'pagado' || c.estado_cobro === 'renovado');
+
+        if (todasLiquidadas && nuevoEstado === 'pagado') {
+            await supabase
+                .from('prestamos')
+                .update({
+                    estado: 'completado',
+                    saldo_pendiente: 0,
+                    fecha_cierre: fechaOperacion
+                })
+                .eq('id', prestamo.id);
+
+            registrarCierrePostCuadre(prestamo.id);
+            setEstadoPrestamoLocal('completado');
+        } else {
+            const totalPagado = cuotasActualizadas
+                .filter(c => c.estado_cobro === 'pagado' || c.estado_cobro === 'renovado')
+                .reduce((sum, c) => sum + Number(c.monto_recibido || prestamo.valor_cuota || 0), 0);
+            const nuevoSaldo = Math.max(0, Number(prestamo.monto_total || 0) - totalPagado);
+
+            await supabase
+                .from('prestamos')
+                .update({ saldo_pendiente: nuevoSaldo })
+                .eq('id', prestamo.id);
+        }
+
+        if (onUpdate) onUpdate();
     };
 
     const guardarNota = async (cuotaId, nuevaNota) => {
@@ -147,7 +201,12 @@ export default function CartulinaModal({ prestamo, onClose, onRenovar, onFinaliz
             isOpen: true,
             titulo: 'Finalizar Crédito',
             mensaje: '¿Seguro que deseas FINALIZAR este crédito? Las cuotas pendientes se marcarán como pagadas hoy y el excedente sobre el capital sumará a tu Ganancia Real.',
-            accion: () => { onFinalizar(); setModalConf({ isOpen: false }); }
+            accion: () => {
+                registrarCierrePostCuadre(prestamo.id);
+                setEstadoPrestamoLocal('completado');
+                onFinalizar();
+                setModalConf({ isOpen: false });
+            }
         });
     };
 
@@ -157,7 +216,11 @@ export default function CartulinaModal({ prestamo, onClose, onRenovar, onFinaliz
             isOpen: true,
             titulo: 'Renovar Crédito',
             mensaje: '¿Estás seguro de renovar este crédito? Serás redirigido al formulario de nuevo préstamo.',
-            accion: () => { onRenovar(prestamo.cliente_id, prestamo.id); setModalConf({ isOpen: false }); }
+            accion: () => {
+                registrarCierrePostCuadre(prestamo.id);
+                onRenovar(prestamo.cliente_id, prestamo.id);
+                setModalConf({ isOpen: false });
+            }
         });
     };
 
@@ -187,7 +250,7 @@ export default function CartulinaModal({ prestamo, onClose, onRenovar, onFinaliz
                             </span>
                             {!esActivo && (
                                 <span className="bg-red-500/20 text-red-300 border border-red-400/40 text-[9px] font-black uppercase px-2 py-0.5 rounded">
-                                    {prestamo.estado === 'renovado' ? 'Renovado' : 'Finalizado'}
+                                    {estadoPrestamoLocal === 'renovado' ? 'Renovado' : 'Finalizado'}
                                 </span>
                             )}
                         </div>
@@ -416,7 +479,7 @@ export default function CartulinaModal({ prestamo, onClose, onRenovar, onFinaliz
                     ) : (
                         <div className="p-3 border-t border-neutral-200 bg-neutral-100 text-center">
                             <span className="text-[10px] font-black uppercase tracking-widest text-neutral-500">
-                                Crédito {prestamo.estado === 'renovado' ? 'Renovado' : 'Finalizado'} • Solo Lectura
+                                Crédito {estadoPrestamoLocal === 'renovado' ? 'Renovado' : 'Finalizado'} • Solo Lectura
                             </span>
                         </div>
                     )}
