@@ -146,33 +146,19 @@ export default function CartulinaModal({ prestamo, onClose, onRenovar, onFinaliz
             return;
         }
 
-        const todasLiquidadas =
-            cuotasActualizadas.length > 0 &&
-            cuotasActualizadas.every(c => c.estado_cobro === 'pagado' || c.estado_cobro === 'renovado');
+        const totalPagado = cuotasActualizadas
+            .filter(c => c.estado_cobro === 'pagado' || c.estado_cobro === 'renovado')
+            .reduce((sum, c) => sum + Number(c.monto_recibido || prestamo.valor_cuota || 0), 0);
+        const nuevoSaldo = Math.max(0, Number(prestamo.monto_total || 0) - totalPagado);
 
-        if (todasLiquidadas && nuevoEstado === 'pagado') {
-            await supabase
-                .from('prestamos')
-                .update({
-                    estado: 'completado',
-                    saldo_pendiente: 0,
-                    fecha_cierre: fechaOperacion
-                })
-                .eq('id', prestamo.id);
-
-            registrarCierrePostCuadre(prestamo.id);
-            setEstadoPrestamoLocal('completado');
-        } else {
-            const totalPagado = cuotasActualizadas
-                .filter(c => c.estado_cobro === 'pagado' || c.estado_cobro === 'renovado')
-                .reduce((sum, c) => sum + Number(c.monto_recibido || prestamo.valor_cuota || 0), 0);
-            const nuevoSaldo = Math.max(0, Number(prestamo.monto_total || 0) - totalPagado);
-
-            await supabase
-                .from('prestamos')
-                .update({ saldo_pendiente: nuevoSaldo })
-                .eq('id', prestamo.id);
-        }
+        // Mantener el crédito activo hasta que el usuario pulse Finalizar o Renovar
+        await supabase
+            .from('prestamos')
+            .update({
+                estado: 'activo',
+                saldo_pendiente: nuevoSaldo
+            })
+            .eq('id', prestamo.id);
 
         if (onUpdate) onUpdate();
     };
@@ -231,6 +217,10 @@ export default function CartulinaModal({ prestamo, onClose, onRenovar, onFinaliz
     );
     const cuotasPagadasCount = useMemo(
         () => cuotas.filter(c => c.estado_cobro === 'pagado').length,
+        [cuotas]
+    );
+    const todasLiquidadas = useMemo(
+        () => cuotas.length > 0 && cuotas.every(c => c.estado_cobro === 'pagado' || c.estado_cobro === 'renovado'),
         [cuotas]
     );
     const porcentajeCapitalRecuperado = estadoCapital.capitalOriginal > 0
@@ -466,15 +456,22 @@ export default function CartulinaModal({ prestamo, onClose, onRenovar, onFinaliz
                     </div>
 
                     {esActivo ? (
-                        <div className="p-4 border-t border-neutral-200 bg-neutral-50 flex gap-2">
-                            <button onClick={pedirConfirmacionRenovar} className="flex-1 bg-neutral-900 text-amber-500 font-black uppercase tracking-wider py-3 rounded-lg hover:bg-black shadow-md text-xs flex items-center justify-center gap-2 transition">
-                                <svg className="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2.5} d="M4 4v5h.582m15.356 2A8.001 8.001 0 004.582 9m0 0H9m11 11v-5h-.581m0 0a8.003 8.003 0 01-15.357-2m15.357 2H15" /></svg>
-                                Renovar
-                            </button>
-                            <button onClick={pedirConfirmacionFinalizar} className="flex-1 bg-amber-500 text-neutral-950 font-black uppercase tracking-wider py-3 rounded-lg hover:bg-amber-600 shadow-md text-xs flex items-center justify-center gap-2 transition">
-                                <svg className="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth={3} d="M5 13l4 4L19 7" /></svg>
-                                Finalizar
-                            </button>
+                        <div className="p-4 border-t border-neutral-200 bg-neutral-50 space-y-2">
+                            {todasLiquidadas && (
+                                <p className="text-[10px] font-bold text-emerald-700 bg-emerald-50 border border-emerald-200 rounded-lg px-3 py-1.5 text-center">
+                                    Todas las cuotas están pagadas. Pulsa Finalizar para cerrar el crédito o Renovar para abrir uno nuevo.
+                                </p>
+                            )}
+                            <div className="flex gap-2">
+                                <button onClick={pedirConfirmacionRenovar} className="flex-1 bg-neutral-900 text-amber-500 font-black uppercase tracking-wider py-3 rounded-lg hover:bg-black shadow-md text-xs flex items-center justify-center gap-2 transition">
+                                    <svg className="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2.5} d="M4 4v5h.582m15.356 2A8.001 8.001 0 004.582 9m0 0H9m11 11v-5h-.581m0 0a8.003 8.003 0 01-15.357-2m15.357 2H15" /></svg>
+                                    Renovar
+                                </button>
+                                <button onClick={pedirConfirmacionFinalizar} className="flex-1 bg-amber-500 text-neutral-950 font-black uppercase tracking-wider py-3 rounded-lg hover:bg-amber-600 shadow-md text-xs flex items-center justify-center gap-2 transition">
+                                    <svg className="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth={3} d="M5 13l4 4L19 7" /></svg>
+                                    Finalizar
+                                </button>
+                            </div>
                         </div>
                     ) : (
                         <div className="p-3 border-t border-neutral-200 bg-neutral-100 text-center">

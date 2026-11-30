@@ -22,7 +22,7 @@ export default function CalendarioCobros() {
 
     const [clientesAgrupados, setClientesAgrupados] = useState(() => {
         try {
-            const cache = JSON.parse(sessionStorage.getItem('anubis_ruta_diaria_v9'));
+            const cache = JSON.parse(sessionStorage.getItem('anubis_ruta_diaria_v10'));
             if (cache && cache.fecha === hoyStr) return cache.datos;
             return [];
         } catch { return []; }
@@ -43,20 +43,29 @@ export default function CalendarioCobros() {
             .select(`
                 id, fecha_cobro, estado_cobro, monto_recibido, notas, fecha_pago_real, fecha_registro,
                 prestamos!inner (
-                    id, valor_cuota, prestamista_id, estado, monto_total, monto_capital, interes_total, frecuencia, fecha_inicio, cobrador, tipo_prestamo, es_capital_ajeno,
+                    id, valor_cuota, prestamista_id, estado, monto_total, monto_capital, interes_total, frecuencia, fecha_inicio, fecha_cierre, cobrador, tipo_prestamo, es_capital_ajeno,
                     clientes ( id, nombre, telefono )
                 )
             `)
             .eq('prestamos.prestamista_id', user.id)
-            .eq('prestamos.estado', 'activo')
             .eq('prestamos.frecuencia', 'diario')
-            .or(`fecha_cobro.eq.${fecha},fecha_pago_real.eq.${fecha}`);
+            .or(`fecha_cobro.eq.${fecha},fecha_pago_real.eq.${fecha}`)
+            .range(0, 4999);
 
         if (error) console.error("Error al cargar la ruta diaria:", error);
 
         if (data) {
+            const cuotasRelevantes = data.filter(cuota => {
+                const esActivo = cuota.prestamos.estado === 'activo';
+                const fechaPagoEfectiva = cuota.estado_cobro === 'pagado'
+                    ? (cuota.fecha_pago_real || cuota.fecha_cobro)
+                    : null;
+                const pagadoEnEstaFecha = cuota.estado_cobro === 'pagado' && fechaPagoEfectiva === fecha;
+                return esActivo || pagadoEnEstaFecha;
+            });
+
             // Obtener el historial liquidado completo de los préstamos en ruta para separar Caja vs Ganancia con exactitud
-            const prestamoIds = [...new Set(data.map(c => c.prestamos.id))];
+            const prestamoIds = [...new Set(cuotasRelevantes.map(c => c.prestamos.id))];
             const historialPorPrestamo = {};
 
             if (prestamoIds.length > 0) {
@@ -77,7 +86,7 @@ export default function CalendarioCobros() {
 
             const mapaClientes = {};
 
-            data.forEach(cuota => {
+            cuotasRelevantes.forEach(cuota => {
                 const cliente = cuota.prestamos.clientes;
                 const cId = cliente.id;
                 const pId = cuota.prestamos.id;
@@ -105,13 +114,16 @@ export default function CalendarioCobros() {
                 }
 
                 const itemPrestamo = mapaClientes[cId].prestamosMap[pId];
+                const fechaPagoEfectiva = cuota.estado_cobro === 'pagado'
+                    ? (cuota.fecha_pago_real || cuota.fecha_cobro)
+                    : null;
 
                 if (cuota.fecha_cobro === fecha) {
                     itemPrestamo.tieneCuotaProgramadaHoy = true;
                     itemPrestamo.estadoDisplay = cuota.estado_cobro;
                 }
 
-                if (cuota.fecha_pago_real === fecha && cuota.estado_cobro === 'pagado') {
+                if (cuota.estado_cobro === 'pagado' && fechaPagoEfectiva === fecha) {
                     itemPrestamo.montoIngresadoFisicamenteHoy += Number(cuota.monto_recibido || cuota.prestamos.valor_cuota);
                     itemPrestamo.cuotasPagadasHoy += 1;
 
@@ -170,7 +182,7 @@ export default function CalendarioCobros() {
             });
 
             setClientesAgrupados(arrayClientes);
-            sessionStorage.setItem('anubis_ruta_diaria_v9', JSON.stringify({ fecha: fecha, datos: arrayClientes }));
+            sessionStorage.setItem('anubis_ruta_diaria_v10', JSON.stringify({ fecha: fecha, datos: arrayClientes }));
         }
         setCargando(false);
     };
@@ -261,6 +273,7 @@ export default function CalendarioCobros() {
             interes_total: pInfo.interes_total || 0,
             frecuencia: pInfo.frecuencia,
             fecha_inicio: pInfo.fecha_inicio,
+            fecha_cierre: pInfo.fecha_cierre,
             estado: pInfo.estado,
             valor_cuota: pInfo.valor_cuota,
             cliente_id: pInfo.clientes.id,
@@ -414,6 +427,11 @@ export default function CalendarioCobros() {
                                                     <span className="text-[10px] font-bold text-gray-500">
                                                         Cuota: ${p.prestamoInfo.valor_cuota}
                                                     </span>
+                                                    {p.prestamoInfo.estado !== 'activo' && (
+                                                        <span className="text-[8px] font-black uppercase bg-neutral-200 text-neutral-700 px-1.5 py-0.5 rounded">
+                                                            {p.prestamoInfo.estado === 'renovado' ? 'Renovado' : 'Finalizado'}
+                                                        </span>
+                                                    )}
                                                     {p.prestamoInfo.cobrador === 'ayudante' && (
                                                         <span className="text-[8px] font-black uppercase bg-neutral-200 text-neutral-600 px-1.5 py-0.5 rounded">Ayud.</span>
                                                     )}
