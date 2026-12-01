@@ -38,12 +38,15 @@ export const generarReporteRutaPDF = (pagos, fecha, totalEsperado, totalCobrado)
         const esPeriodico = p.prestamos.tipo_prestamo === 'mensual_interes';
         const modalidadTexto = esPeriodico ? 'Mensual' : (p.prestamos.frecuencia ? p.prestamos.frecuencia.charAt(0).toUpperCase() + p.prestamos.frecuencia.slice(1, 4) : 'Diar');
 
-        const cuotaBase = Number(p.prestamos.valor_cuota).toFixed(2);
-        const totalPagado = Number(p.monto_recibido).toFixed(2);
+        const valorCuotaNum = Number(p.prestamos.valor_cuota || 0);
+        const montoRecibidoNum = estadoTexto === 'Pagado' ? Number(p.monto_recibido || valorCuotaNum) : 0;
+
+        const cuotaBase = valorCuotaNum.toFixed(2);
+        const totalPagado = montoRecibidoNum.toFixed(2);
 
         let cantidadCuotas = '-';
         if (estadoTexto === 'Pagado') {
-            cantidadCuotas = p.cuotasPagadasHoy || Math.max(1, Math.round(Number(p.monto_recibido) / Number(p.prestamos.valor_cuota)));
+            cantidadCuotas = p.cuotasPagadasHoy || (valorCuotaNum > 0 ? Math.max(1, Math.round(montoRecibidoNum / valorCuotaNum)) : 1);
         }
 
         const motivoTexto = p.notas || '';
@@ -82,6 +85,9 @@ export const generarReporteRutaPDF = (pagos, fecha, totalEsperado, totalCobrado)
                 } else if (data.row.raw[7] === 'Al Día') {
                     data.cell.styles.fillColor = [239, 246, 255];
                     data.cell.styles.textColor = [30, 64, 175];
+                } else if (data.row.raw[7] === 'Atrasado') {
+                    data.cell.styles.fillColor = [254, 242, 242];
+                    if (data.column.index === 7) data.cell.styles.textColor = [220, 38, 38];
                 }
             }
         }

@@ -1,7 +1,7 @@
 import jsPDF from 'jspdf';
 import autoTable from 'jspdf-autotable';
 import supabase from '../supabaseClient';
-import { calcularEstadoCapitalCuotaFija, formatearFechaLatam } from './finanzasCalculos';
+import { calcularEstadoCapitalCuotaFija, normalizarFechaISO, formatearFechaLatam } from './finanzasCalculos';
 
 const agregarPaginacion = (doc) => {
     const pageCount = doc.internal.getNumberOfPages();
@@ -22,16 +22,23 @@ export const generarReporteCarteraPDF = async (prestamos, fechaDesde, fechaHasta
     }
 
     const esModoTodosLosActivos = fechaDesde === 'INICIO';
+    const desdeISO = !esModoTodosLosActivos ? normalizarFechaISO(fechaDesde) : null;
+    const hastaISO = fechaHasta !== 'ACTUALIDAD' ? normalizarFechaISO(fechaHasta) : null;
     let totalInteresMovimientosPeriodicos = 0;
 
     if (!esModoTodosLosActivos) {
         const prestamosIds = prestamos.map(p => p.id);
         if (prestamosIds.length > 0) {
-            const { data: movimientos } = await supabase
+            let q = supabase
                 .from('movimientos_mensuales')
-                .select('monto, prestamo_id')
+                .select('monto, prestamo_id, fecha')
                 .in('prestamo_id', prestamosIds)
                 .eq('tipo', 'pago_interes');
+
+            if (desdeISO) q = q.gte('fecha', desdeISO);
+            if (hastaISO) q = q.lte('fecha', hastaISO);
+
+            const { data: movimientos } = await q;
 
             if (movimientos) {
                 totalInteresMovimientosPeriodicos = movimientos.reduce((sum, m) => sum + Number(m.monto || 0), 0);
@@ -65,10 +72,11 @@ export const generarReporteCarteraPDF = async (prestamos, fechaDesde, fechaHasta
 
     prestamosOrdenados.forEach((p, index) => {
         const esPeriodico = p.tipo_prestamo === 'mensual_interes';
+        const fechaInicioISO = normalizarFechaISO(p.fecha_inicio);
 
         let fechaFinEstimada = 'Indefinido';
-        if (!esPeriodico) {
-            const fecha = new Date(p.fecha_inicio + 'T12:00:00');
+        if (!esPeriodico && fechaInicioISO) {
+            const fecha = new Date(`${fechaInicioISO}T12:00:00`);
             if (p.frecuencia === 'diario') fecha.setDate(fecha.getDate() + 30);
             else if (p.frecuencia === 'semanal') fecha.setDate(fecha.getDate() + 28);
             else if (p.frecuencia === 'quincenal') fecha.setDate(fecha.getDate() + 30);
@@ -77,8 +85,9 @@ export const generarReporteCarteraPDF = async (prestamos, fechaDesde, fechaHasta
         }
 
         let estadoRealParaElCorte = p.estado;
-        if ((p.estado === 'completado' || p.estado === 'renovado') && !esModoTodosLosActivos) {
-            if (p.fecha_cierre && p.fecha_cierre > fechaHasta) {
+        if ((p.estado === 'completado' || p.estado === 'renovado') && !esModoTodosLosActivos && hastaISO) {
+            const fechaCierreISO = normalizarFechaISO(p.fecha_cierre);
+            if (fechaCierreISO && fechaCierreISO > hastaISO) {
                 estadoRealParaElCorte = 'activo';
             }
         }
@@ -118,7 +127,7 @@ export const generarReporteCarteraPDF = async (prestamos, fechaDesde, fechaHasta
         tableRows.push([
             index + 1,
             p.clientes?.nombre || 'Sin nombre',
-            formatearFechaLatam(p.fecha_inicio),
+            formatearFechaLatam(fechaInicioISO || p.fecha_inicio),
             modalidadTexto,
             fechaFinEstimada,
             estadoTexto,

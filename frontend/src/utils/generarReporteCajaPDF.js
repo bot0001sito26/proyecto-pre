@@ -94,11 +94,12 @@ export const generarReporteCajaPDF = async (fechaDesde, fechaHasta, prestamistaI
         if (prestamo.tipo_prestamo !== 'mensual_interes') {
             const desglose = desglosarPagosCuotaFija(prestamo, pagosPorPrestamo[prestamo.id] || []);
             desglose.forEach(item => {
-                if (item.fecha >= desdeISO && item.fecha <= hastaISO) {
+                const fechaItem = normalizarFechaISO(item.fecha);
+                if (fechaItem && fechaItem >= desdeISO && fechaItem <= hastaISO) {
                     if (item.esRenovacion) {
                         totalCruceRenovacion += item.monto;
                         movimientos.push({
-                            fecha: item.fecha,
+                            fecha: fechaItem,
                             orden: 1,
                             cliente: clienteNombre,
                             detalle: 'Cruce por Renovación',
@@ -114,7 +115,7 @@ export const generarReporteCajaPDF = async (fechaDesde, fechaHasta, prestamistaI
                         else if (item.parteGanancia > 0) etiquetaTipo = 'Cuota (Ganancia)';
 
                         movimientos.push({
-                            fecha: item.fecha,
+                            fecha: fechaItem,
                             orden: 1,
                             cliente: clienteNombre,
                             detalle: etiquetaTipo,
@@ -147,7 +148,7 @@ export const generarReporteCajaPDF = async (fechaDesde, fechaHasta, prestamistaI
     // 3. Entradas de libreta (intereses y abonos a capital)
     movimientosLibreta.forEach(m => {
         const fechaMov = normalizarFechaISO(m.fecha);
-        if (fechaMov >= desdeISO && fechaMov <= hastaISO) {
+        if (fechaMov && fechaMov >= desdeISO && fechaMov <= hastaISO) {
             const monto = Number(m.monto || 0);
             const esInteres = m.tipo === 'pago_interes';
             if (esInteres) totalInteresCobrado += monto;
@@ -167,7 +168,7 @@ export const generarReporteCajaPDF = async (fechaDesde, fechaHasta, prestamistaI
     // 4. Inyecciones de capital propio
     inyecciones.forEach(iny => {
         const fechaIny = normalizarFechaISO(iny.fecha);
-        if (fechaIny >= desdeISO && fechaIny <= hastaISO) {
+        if (fechaIny && fechaIny >= desdeISO && fechaIny <= hastaISO) {
             const monto = Number(iny.monto || 0);
             totalInyectado += monto;
             movimientos.push({

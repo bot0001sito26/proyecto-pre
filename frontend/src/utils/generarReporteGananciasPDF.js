@@ -30,12 +30,11 @@ async function fetchAllRows(buildQuery) {
 }
 
 export const generarReporteGananciasPDF = async (fechaDesde, fechaHasta, prestamistaId = null) => {
-    const [prestamosFijos, pagosFijos, movimientos] = await Promise.all([
+    const [todosPrestamosPropios, pagosFijos, movimientos] = await Promise.all([
         fetchAllRows(() => {
             let q = supabase
                 .from('prestamos')
                 .select('id, monto_capital, monto_total, interes_total, valor_cuota, fecha_cierre, tipo_prestamo, es_capital_ajeno, clientes(nombre)')
-                .neq('tipo_prestamo', 'mensual_interes')
                 .not('es_capital_ajeno', 'is', true);
             if (prestamistaId) q = q.eq('prestamista_id', prestamistaId);
             return q;
@@ -61,6 +60,9 @@ export const generarReporteGananciasPDF = async (fechaDesde, fechaHasta, prestam
             return q;
         })
     ]);
+
+    // Filtrar en JS para no perder préstamos antiguos donde tipo_prestamo sea null
+    const prestamosFijos = todosPrestamosPropios.filter(p => p.tipo_prestamo !== 'mensual_interes');
 
     const pagosPorPrestamo = {};
     pagosFijos.forEach(p => {

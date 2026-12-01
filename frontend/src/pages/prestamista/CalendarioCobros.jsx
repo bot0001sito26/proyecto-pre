@@ -22,7 +22,7 @@ export default function CalendarioCobros() {
 
     const [clientesAgrupados, setClientesAgrupados] = useState(() => {
         try {
-            const cache = JSON.parse(sessionStorage.getItem('anubis_ruta_diaria_v10'));
+            const cache = JSON.parse(sessionStorage.getItem('anubis_ruta_diaria_v13'));
             if (cache && cache.fecha === hoyStr) return cache.datos;
             return [];
         } catch { return []; }
@@ -104,12 +104,14 @@ export default function CalendarioCobros() {
                         prestamoInfo: cuota.prestamos,
                         montoIngresadoFisicamenteHoy: 0,
                         cajaHoy: 0,
+                        capitalAjenoHoy: 0,
                         gananciaHoy: 0,
                         cuotasPagadasHoy: 0,
                         tieneCuotaProgramadaHoy: false,
                         estadoDisplay: 'pendiente',
                         horaFormateada: null,
-                        horaPagoMs: 0
+                        horaPagoMs: 0,
+                        notasSet: new Set()
                     };
                 }
 
@@ -117,6 +119,10 @@ export default function CalendarioCobros() {
                 const fechaPagoEfectiva = cuota.estado_cobro === 'pagado'
                     ? (cuota.fecha_pago_real || cuota.fecha_cobro)
                     : null;
+
+                if (cuota.notas && cuota.notas.trim() !== '') {
+                    itemPrestamo.notasSet.add(cuota.notas.trim());
+                }
 
                 if (cuota.fecha_cobro === fecha) {
                     itemPrestamo.tieneCuotaProgramadaHoy = true;
@@ -147,16 +153,23 @@ export default function CalendarioCobros() {
                 const prestamosDelCliente = Object.values(clienteData.prestamosMap);
 
                 prestamosDelCliente.forEach(p => {
+                    p.notas = Array.from(p.notasSet || []).join(' | ');
+                    delete p.notasSet;
+
                     if (p.montoIngresadoFisicamenteHoy > 0) {
                         p.estadoDisplay = 'pagado';
 
-                        if (!p.prestamoInfo.es_capital_ajeno) {
+                        if (p.prestamoInfo.es_capital_ajeno) {
+                            p.cajaHoy = p.montoIngresadoFisicamenteHoy;
+                            p.capitalAjenoHoy = p.montoIngresadoFisicamenteHoy;
+                            p.gananciaHoy = 0;
+                        } else {
                             const historialCompleto = historialPorPrestamo[p.prestamoInfo.id] || [];
                             const desglose = desglosarPagosCuotaFija(p.prestamoInfo, historialCompleto);
                             const movimientosHoy = desglose.filter(d => d.fecha === fecha && !d.esRenovacion);
 
-                            p.cajaHoy = movimientosHoy.reduce((sum, d) => sum + d.parteCapital, 0);
-                            p.gananciaHoy = movimientosHoy.reduce((sum, d) => sum + d.parteGanancia, 0);
+                            p.cajaHoy = Number(movimientosHoy.reduce((sum, d) => sum + Number(d.parteCapital || 0), 0).toFixed(2));
+                            p.gananciaHoy = Number(movimientosHoy.reduce((sum, d) => sum + Number(d.parteGanancia || 0), 0).toFixed(2));
                         }
                     } else if (p.tieneCuotaProgramadaHoy && p.estadoDisplay === 'pagado') {
                         p.estadoDisplay = 'al_dia';
@@ -182,7 +195,7 @@ export default function CalendarioCobros() {
             });
 
             setClientesAgrupados(arrayClientes);
-            sessionStorage.setItem('anubis_ruta_diaria_v10', JSON.stringify({ fecha: fecha, datos: arrayClientes }));
+            sessionStorage.setItem('anubis_ruta_diaria_v13', JSON.stringify({ fecha: fecha, datos: arrayClientes }));
         }
         setCargando(false);
     };
@@ -222,10 +235,11 @@ export default function CalendarioCobros() {
     }, [clientesPorCobrador, busqueda]);
 
     // Totales de la ruta del cobrador seleccionado: Esperado, Cobrado, Caja (Capital) y Ganancia
-    const { totalEsperado, totalCobrado, totalCajaHoy, totalGananciaHoy } = useMemo(() => {
+    const { totalEsperado, totalCobrado, totalCajaHoy, totalCapitalAjenoHoy, totalGananciaHoy } = useMemo(() => {
         let esperado = 0;
         let cobrado = 0;
         let caja = 0;
+        let capitalAjeno = 0;
         let ganancia = 0;
 
         clientesPorCobrador.forEach(c => {
@@ -236,6 +250,7 @@ export default function CalendarioCobros() {
                 if (p.tieneCuotaProgramadaHoy) esperado += Number(p.prestamoInfo.valor_cuota);
                 cobrado += p.montoIngresadoFisicamenteHoy;
                 caja += Number(p.cajaHoy || 0);
+                capitalAjeno += Number(p.capitalAjenoHoy || 0);
                 ganancia += Number(p.gananciaHoy || 0);
             });
         });
@@ -244,6 +259,7 @@ export default function CalendarioCobros() {
             totalEsperado: esperado,
             totalCobrado: cobrado,
             totalCajaHoy: caja,
+            totalCapitalAjenoHoy: capitalAjeno,
             totalGananciaHoy: ganancia
         };
     }, [clientesPorCobrador, cobradorActivo]);
@@ -254,10 +270,15 @@ export default function CalendarioCobros() {
         const datosParaPDF = [];
         clientesPorCobrador.forEach(c => {
             c.listaPrestamos.forEach(p => {
+                if (cobradorActivo !== 'todos' && (p.prestamoInfo.cobrador || 'principal') !== cobradorActivo) {
+                    return;
+                }
                 datosParaPDF.push({
                     prestamos: p.prestamoInfo,
                     estado_cobro: p.estadoDisplay,
-                    monto_recibido: p.montoIngresadoFisicamenteHoy || p.prestamoInfo.valor_cuota
+                    monto_recibido: p.montoIngresadoFisicamenteHoy || p.prestamoInfo.valor_cuota,
+                    cuotasPagadasHoy: p.cuotasPagadasHoy,
+                    notas: p.notas
                 });
             });
         });
@@ -299,6 +320,8 @@ export default function CalendarioCobros() {
         setPrestamoSeleccionado(null);
         fetchPagos();
     };
+
+    const totalCajaPropiaHoy = Math.max(0, totalCajaHoy - totalCapitalAjenoHoy);
 
     return (
         <div className="min-h-screen bg-gray-50 p-4 pb-20 overflow-x-hidden w-full font-sans">
@@ -367,15 +390,19 @@ export default function CalendarioCobros() {
 
                     {/* Desglose automático de lo cobrado hoy: Caja (Capital) vs Ganancia */}
                     <div className="grid grid-cols-2 gap-2.5 mt-3 pt-3 border-t border-gray-100">
-                        <div className="bg-blue-50/80 border border-blue-200/80 rounded-xl p-2.5 flex items-center justify-between">
+                        <div className="bg-blue-50/80 border border-blue-200/80 rounded-xl p-2.5 flex items-center justify-between gap-2">
                             <div>
                                 <p className="text-[9px] font-black uppercase tracking-widest text-blue-700">Para Caja</p>
-                                <span className="block text-[9px] font-semibold text-blue-600/80">Capital recuperado</span>
+                                <span className="block text-[9px] font-semibold text-blue-600/80">
+                                    {totalCapitalAjenoHoy > 0
+                                        ? `Propio: $${totalCajaPropiaHoy.toFixed(2)} • Ajeno: $${totalCapitalAjenoHoy.toFixed(2)}`
+                                        : 'Capital recuperado'}
+                                </span>
                             </div>
                             <p className="font-black text-base text-blue-900">${totalCajaHoy.toFixed(2)}</p>
                         </div>
 
-                        <div className="bg-emerald-50/80 border border-emerald-200/80 rounded-xl p-2.5 flex items-center justify-between">
+                        <div className="bg-emerald-50/80 border border-emerald-200/80 rounded-xl p-2.5 flex items-center justify-between gap-2">
                             <div>
                                 <p className="text-[9px] font-black uppercase tracking-widest text-emerald-700">Para Ganancia</p>
                                 <span className="block text-[9px] font-semibold text-emerald-600/80">Utilidad libre</span>
@@ -438,14 +465,14 @@ export default function CalendarioCobros() {
                                                     {p.prestamoInfo.es_capital_ajeno && (
                                                         <span className="text-[8px] font-black uppercase bg-purple-100 text-purple-700 border border-purple-200 px-1.5 py-0.5 rounded shadow-sm">A</span>
                                                     )}
-                                                    {!p.prestamoInfo.es_capital_ajeno && p.montoIngresadoFisicamenteHoy > 0 && (
+                                                    {p.montoIngresadoFisicamenteHoy > 0 && (
                                                         <>
                                                             {p.cajaHoy > 0 && (
-                                                                <span className="text-[8px] font-black uppercase bg-blue-100 text-blue-800 px-1.5 py-0.5 rounded">
-                                                                    Caja: ${p.cajaHoy.toFixed(2)}
+                                                                <span className={`text-[8px] font-black uppercase px-1.5 py-0.5 rounded ${p.prestamoInfo.es_capital_ajeno ? 'bg-purple-100 text-purple-800' : 'bg-blue-100 text-blue-800'}`}>
+                                                                    {p.prestamoInfo.es_capital_ajeno ? `Cap. Ajeno: $${p.cajaHoy.toFixed(2)}` : `Caja: $${p.cajaHoy.toFixed(2)}`}
                                                                 </span>
                                                             )}
-                                                            {p.gananciaHoy > 0 && (
+                                                            {!p.prestamoInfo.es_capital_ajeno && p.gananciaHoy > 0 && (
                                                                 <span className="text-[8px] font-black uppercase bg-emerald-100 text-emerald-800 px-1.5 py-0.5 rounded">
                                                                     Ganancia: +${p.gananciaHoy.toFixed(2)}
                                                                 </span>
