@@ -22,8 +22,16 @@ export default function CalendarioCobros() {
 
     const [clientesAgrupados, setClientesAgrupados] = useState(() => {
         try {
-            const cache = JSON.parse(sessionStorage.getItem('anubis_ruta_diaria_v13'));
-            if (cache && cache.fecha === hoyStr) return cache.datos;
+            const cache = JSON.parse(sessionStorage.getItem('anubis_ruta_diaria_v15'));
+            if (cache && cache.fecha === hoyStr) return cache.datos || [];
+            return [];
+        } catch { return []; }
+    });
+
+    const [renovacionesDelDia, setRenovacionesDelDia] = useState(() => {
+        try {
+            const cache = JSON.parse(sessionStorage.getItem('anubis_ruta_diaria_v15'));
+            if (cache && cache.fecha === hoyStr) return cache.renovaciones || [];
             return [];
         } catch { return []; }
     });
@@ -36,7 +44,18 @@ export default function CalendarioCobros() {
     }, [user, fecha]);
 
     const fetchPagos = async () => {
-        if (clientesAgrupados.length === 0) setCargando(true);
+        let tieneCacheFecha = false;
+        try {
+            const cache = JSON.parse(sessionStorage.getItem('anubis_ruta_diaria_v15'));
+            if (cache && cache.fecha === fecha) {
+                tieneCacheFecha = true;
+            }
+        } catch { /* ignorar */ }
+
+        if (!tieneCacheFecha) {
+            setCargando(true);
+            setRenovacionesDelDia([]);
+        }
 
         const { data, error } = await supabase
             .from('historial_pagos')
@@ -64,8 +83,28 @@ export default function CalendarioCobros() {
                 return esActivo || pagadoEnEstaFecha;
             });
 
-            // Obtener el historial liquidado completo de los préstamos en ruta para separar Caja vs Ganancia con exactitud
-            const prestamoIds = [...new Set(cuotasRelevantes.map(c => c.prestamos.id))];
+            // Identificar créditos renovados en esta fecha para saber cuánta ganancia quedó retenida en Caja
+            const prestamosRenovadosHoyMap = {};
+            data.forEach(cuota => {
+                if (
+                    cuota.estado_cobro === 'renovado' &&
+                    !cuota.prestamos.es_capital_ajeno &&
+                    cuota.prestamos.tipo_prestamo !== 'mensual_interes'
+                ) {
+                    const fechaRenov = cuota.fecha_pago_real || cuota.prestamos.fecha_cierre || cuota.fecha_cobro;
+                    if (fechaRenov === fecha) {
+                        prestamosRenovadosHoyMap[cuota.prestamos.id] = cuota.prestamos;
+                    }
+                }
+            });
+
+            // Obtener el historial liquidado completo de los préstamos en ruta y renovados para separar Caja vs Ganancia con exactitud
+            const prestamoIds = [
+                ...new Set([
+                    ...cuotasRelevantes.map(c => c.prestamos.id),
+                    ...Object.keys(prestamosRenovadosHoyMap)
+                ])
+            ];
             const historialPorPrestamo = {};
 
             if (prestamoIds.length > 0) {
@@ -83,6 +122,21 @@ export default function CalendarioCobros() {
                     });
                 }
             }
+
+            const listaRenovaciones = Object.values(prestamosRenovadosHoyMap).map(pInfo => {
+                const historialCompleto = historialPorPrestamo[pInfo.id] || [];
+                const desglose = desglosarPagosCuotaFija(pInfo, historialCompleto);
+                const gananciaLiberada = desglose
+                    .filter(d => d.fecha === fecha && d.esRenovacion)
+                    .reduce((sum, d) => sum + Number(d.parteGanancia || 0), 0);
+
+                return {
+                    prestamoId: pInfo.id,
+                    clienteNombre: pInfo.clientes?.nombre || 'Cliente',
+                    cobrador: pInfo.cobrador || 'principal',
+                    ganancia: Number(gananciaLiberada.toFixed(2))
+                };
+            }).filter(r => r.ganancia > 0);
 
             const mapaClientes = {};
 
@@ -195,7 +249,12 @@ export default function CalendarioCobros() {
             });
 
             setClientesAgrupados(arrayClientes);
-            sessionStorage.setItem('anubis_ruta_diaria_v13', JSON.stringify({ fecha: fecha, datos: arrayClientes }));
+            setRenovacionesDelDia(listaRenovaciones);
+            sessionStorage.setItem('anubis_ruta_diaria_v15', JSON.stringify({
+                fecha: fecha,
+                datos: arrayClientes,
+                renovaciones: listaRenovaciones
+            }));
         }
         setCargando(false);
     };
@@ -234,8 +293,17 @@ export default function CalendarioCobros() {
         });
     }, [clientesPorCobrador, busqueda]);
 
-    // Totales de la ruta del cobrador seleccionado: Esperado, Cobrado, Caja (Capital) y Ganancia
-    const { totalEsperado, totalCobrado, totalCajaHoy, totalCapitalAjenoHoy, totalGananciaHoy } = useMemo(() => {
+    // Totales separados por origen físico del dinero:
+    // 1) De lo recaudado hoy: totalCajaHoy + totalGananciaHoy === totalCobrado
+    // 2) De Caja (por renovaciones del día): totalGananciaRenovacionesHoy
+    const {
+        totalEsperado,
+        totalCobrado,
+        totalCajaHoy,
+        totalCapitalAjenoHoy,
+        totalGananciaHoy,
+        totalGananciaRenovacionesHoy
+    } = useMemo(() => {
         let esperado = 0;
         let cobrado = 0;
         let caja = 0;
@@ -255,14 +323,19 @@ export default function CalendarioCobros() {
             });
         });
 
+        const gananciaRenov = renovacionesDelDia
+            .filter(r => cobradorActivo === 'todos' || r.cobrador === cobradorActivo)
+            .reduce((sum, r) => sum + Number(r.ganancia || 0), 0);
+
         return {
             totalEsperado: esperado,
             totalCobrado: cobrado,
             totalCajaHoy: caja,
             totalCapitalAjenoHoy: capitalAjeno,
-            totalGananciaHoy: ganancia
+            totalGananciaHoy: ganancia,
+            totalGananciaRenovacionesHoy: gananciaRenov
         };
-    }, [clientesPorCobrador, cobradorActivo]);
+    }, [clientesPorCobrador, renovacionesDelDia, cobradorActivo]);
 
     const descargarPDF = () => {
         const tituloSecundario = cobradorActivo === 'todos' ? 'Global' : cobradorActivo === 'ayudante' ? 'Ayudante' : 'Mis Cobros';
@@ -388,15 +461,15 @@ export default function CalendarioCobros() {
                         </div>
                     </div>
 
-                    {/* Desglose automático de lo cobrado hoy: Caja (Capital) vs Ganancia */}
+                    {/* Reparto exacto de lo cobrado hoy (Meter a Caja + Ganancia = Cobrado Hoy) */}
                     <div className="grid grid-cols-2 gap-2.5 mt-3 pt-3 border-t border-gray-100">
                         <div className="bg-blue-50/80 border border-blue-200/80 rounded-xl p-2.5 flex items-center justify-between gap-2">
                             <div>
-                                <p className="text-[9px] font-black uppercase tracking-widest text-blue-700">Para Caja</p>
+                                <p className="text-[9px] font-black uppercase tracking-widest text-blue-700">Meter a Caja</p>
                                 <span className="block text-[9px] font-semibold text-blue-600/80">
                                     {totalCapitalAjenoHoy > 0
                                         ? `Propio: $${totalCajaPropiaHoy.toFixed(2)} • Ajeno: $${totalCapitalAjenoHoy.toFixed(2)}`
-                                        : 'Capital recuperado'}
+                                        : 'De lo cobrado hoy'}
                                 </span>
                             </div>
                             <p className="font-black text-base text-blue-900">${totalCajaHoy.toFixed(2)}</p>
@@ -404,12 +477,29 @@ export default function CalendarioCobros() {
 
                         <div className="bg-emerald-50/80 border border-emerald-200/80 rounded-xl p-2.5 flex items-center justify-between gap-2">
                             <div>
-                                <p className="text-[9px] font-black uppercase tracking-widest text-emerald-700">Para Ganancia</p>
-                                <span className="block text-[9px] font-semibold text-emerald-600/80">Utilidad libre</span>
+                                <p className="text-[9px] font-black uppercase tracking-widest text-emerald-700">Ganancia Cobros</p>
+                                <span className="block text-[9px] font-semibold text-emerald-600/80">De lo cobrado hoy</span>
                             </div>
                             <p className="font-black text-base text-emerald-700">+${totalGananciaHoy.toFixed(2)}</p>
                         </div>
                     </div>
+
+                    {/* Aviso separado solo cuando hubo renovaciones hoy que dejaron utilidad dentro de Caja */}
+                    {totalGananciaRenovacionesHoy > 0 && (
+                        <div className="mt-2.5 bg-amber-50/90 border border-amber-200 rounded-xl p-2.5 flex items-center justify-between gap-2">
+                            <div>
+                                <p className="text-[9px] font-black uppercase tracking-widest text-amber-800">
+                                    Sacar de Caja (Renovaciones)
+                                </p>
+                                <span className="block text-[9px] font-semibold text-amber-700/90">
+                                    Utilidad retenida en Caja al descontar cuotas • Total día: +${(totalGananciaHoy + totalGananciaRenovacionesHoy).toFixed(2)}
+                                </span>
+                            </div>
+                            <p className="font-black text-base text-amber-800 shrink-0">
+                                +${totalGananciaRenovacionesHoy.toFixed(2)}
+                            </p>
+                        </div>
+                    )}
                 </div>
 
                 <div className="space-y-4">

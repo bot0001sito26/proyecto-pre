@@ -348,15 +348,26 @@ export default function CobrosPeriodicos() {
         });
     }, [prestamos, cobradorActivo, busqueda]);
 
+    const registrarCierrePostCuadre = (prestamoId) => {
+        const previos = JSON.parse(localStorage.getItem('anubis_cierres_post_cuadre') || '[]');
+        if (!previos.includes(prestamoId)) {
+            localStorage.setItem('anubis_cierres_post_cuadre', JSON.stringify([...previos, prestamoId]));
+        }
+    };
+
     const abrirModal = (prestamo) => setPrestamoSeleccionado(prestamo);
-    const renovarPrestamo = (clienteId, prestamoId) => navigate('/nuevo-prestamo', { state: { preselectClienteId: clienteId, prestamoARenovar: prestamoId } });
+    const renovarPrestamo = (clienteId, prestamoId) => {
+        registrarCierrePostCuadre(prestamoId);
+        navigate('/nuevo-prestamo', { state: { preselectClienteId: clienteId, prestamoARenovar: prestamoId } });
+    };
 
     const finalizarPrestamo = async () => {
         await supabase.from('prestamos').update({ estado: 'completado', saldo_pendiente: 0, fecha_cierre: hoyStr }).eq('id', prestamoSeleccionado.id);
-        if (prestamoSeleccionado.tipo_prestamo === 'cuota_fija') {
+        if (prestamoSeleccionado.tipo_prestamo !== 'mensual_interes') {
             await supabase.from('historial_pagos').update({ estado_cobro: 'pagado', monto_recibido: prestamoSeleccionado.valor_cuota, fecha_pago_real: hoyStr })
                 .eq('prestamo_id', prestamoSeleccionado.id).in('estado_cobro', ['pendiente', 'no_pago']);
         }
+        registrarCierrePostCuadre(prestamoSeleccionado.id);
         setPrestamoSeleccionado(null);
         fetchPrestamosPeriodicos();
     };

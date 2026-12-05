@@ -76,6 +76,7 @@ export default function ListaPrestamos() {
     const [pagina, setPagina] = useState(1);
     const [mostrarValores, setMostrarValores] = useState(false);
     const [modalInyeccionOpen, setModalInyeccionOpen] = useState(false);
+    const [mostrarInyecciones, setMostrarInyecciones] = useState(false);
 
     const [prestamos, setPrestamos] = useState(() => {
         try { return JSON.parse(sessionStorage.getItem('anubis_prestamos_v9')) || []; } catch { return []; }
@@ -288,6 +289,7 @@ export default function ListaPrestamos() {
         return {
             capitalTotalActivoPropio,
             cajaDisponible,
+            totalInyectado,
             gananciaRango: totalGanancia
         };
     }, [prestamos, pagosPorPrestamo, movimientosLibreta, inyeccionesCapital, fechaDesde, fechaHasta]);
@@ -321,7 +323,7 @@ export default function ListaPrestamos() {
     const finalizarPrestamo = async () => {
         await supabase.from('prestamos').update({ estado: 'completado', saldo_pendiente: 0, fecha_cierre: hoyStr }).eq('id', prestamoSeleccionado.id);
 
-        if (prestamoSeleccionado.tipo_prestamo === 'cuota_fija') {
+        if (prestamoSeleccionado.tipo_prestamo !== 'mensual_interes') {
             await supabase.from('historial_pagos').update({
                 estado_cobro: 'pagado',
                 monto_recibido: prestamoSeleccionado.valor_cuota,
@@ -426,6 +428,64 @@ export default function ListaPrestamos() {
                                 {formatearFechaLatam(fechaDesde)} - {formatearFechaLatam(fechaHasta)}
                             </span>
                         </div>
+                    </div>
+
+                    <div className="mt-3 pt-3 border-t border-gray-100">
+                        <button
+                            type="button"
+                            onClick={() => setMostrarInyecciones(prev => !prev)}
+                            className="w-full flex items-center justify-between px-3 py-2 rounded-xl bg-gray-50 hover:bg-blue-50/50 border border-gray-200/80 transition text-left"
+                        >
+                            <div className="flex items-center gap-2">
+                                <span className="w-2 h-2 rounded-full bg-blue-500"></span>
+                                <span className="text-[10px] font-black text-neutral-700 uppercase tracking-widest">
+                                    Inyecciones al Capital
+                                </span>
+                                <span className="bg-blue-100 text-blue-700 text-[9px] font-black px-2 py-0.5 rounded-full">
+                                    {inyeccionesCapital.length}
+                                </span>
+                            </div>
+
+                            <div className="flex items-center gap-2">
+                                <span className={`text-xs font-black ${mostrarValores ? 'text-blue-800' : 'text-gray-400'}`}>
+                                    {mostrarValores ? `$${resumenFinanciero.totalInyectado.toFixed(2)}` : '$ ***.**'}
+                                </span>
+                                <svg
+                                    className={`w-4 h-4 text-gray-400 transition-transform ${mostrarInyecciones ? 'rotate-180' : ''}`}
+                                    fill="none"
+                                    stroke="currentColor"
+                                    viewBox="0 0 24 24"
+                                >
+                                    <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2.5} d="M19 9l-7 7-7-7" />
+                                </svg>
+                            </div>
+                        </button>
+
+                        {mostrarInyecciones && (
+                            <div className="mt-2 bg-gray-50/70 rounded-xl border border-gray-100 max-h-40 overflow-y-auto divide-y divide-gray-100">
+                                {inyeccionesCapital.length === 0 ? (
+                                    <p className="text-[11px] text-gray-400 text-center py-3 font-medium">
+                                        Sin inyecciones registradas.
+                                    </p>
+                                ) : (
+                                    inyeccionesCapital.map((iny) => (
+                                        <div key={iny.id} className="flex items-center justify-between px-3 py-2 text-xs gap-2">
+                                            <div className="min-w-0 flex-1">
+                                                <p className="font-bold text-neutral-800 truncate text-[11px]">
+                                                    {iny.nota || 'Inyección de capital'}
+                                                </p>
+                                                <p className="text-[9px] font-bold text-gray-400">
+                                                    {formatearFechaLatam(iny.fecha || iny.created_at)}
+                                                </p>
+                                            </div>
+                                            <span className={`font-black text-xs shrink-0 ${mostrarValores ? 'text-blue-700' : 'text-gray-400'}`}>
+                                                {mostrarValores ? `+$${Number(iny.monto || 0).toFixed(2)}` : '+$ ***.**'}
+                                            </span>
+                                        </div>
+                                    ))
+                                )}
+                            </div>
+                        )}
                     </div>
                 </div>
 

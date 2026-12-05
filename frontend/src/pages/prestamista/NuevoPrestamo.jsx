@@ -76,32 +76,34 @@ export default function NuevoPrestamo() {
             ]);
 
             if (pViejo) {
-                const montoTotalViejo = Number(pViejo.monto_total || 0);
-                const interesViejo = Number(pViejo.interes_total || 0);
-                const capitalOriginalViejo = Math.max(0, montoTotalViejo - interesViejo);
-                const valorCuotaVieja = Number(pViejo.valor_cuota || 0);
+                if (pViejo.tipo_prestamo !== 'mensual_interes') {
+                    const montoTotalViejo = Number(pViejo.monto_total || 0);
+                    const interesViejo = Number(pViejo.interes_total || 0);
+                    const capitalOriginalViejo = Math.max(0, montoTotalViejo - interesViejo);
+                    const valorCuotaVieja = Number(pViejo.valor_cuota || 0);
 
-                const pagadas = (cuotasViejas || []).filter(c => c.estado_cobro === 'pagado');
-                const pendientes = (cuotasViejas || []).filter(c => c.estado_cobro === 'pendiente' || c.estado_cobro === 'no_pago');
+                    const pagadas = (cuotasViejas || []).filter(c => c.estado_cobro === 'pagado');
+                    const pendientes = (cuotasViejas || []).filter(c => c.estado_cobro === 'pendiente' || c.estado_cobro === 'no_pago');
 
-                const totalPagadoViejo = pagadas.reduce(
-                    (sum, c) => sum + Number(c.monto_recibido || valorCuotaVieja),
-                    0
-                );
-                const saldoDescontado = pendientes.length * valorCuotaVieja;
-                const gananciaLiberada = Math.max(0, (totalPagadoViejo + saldoDescontado) - capitalOriginalViejo);
+                    const totalPagadoViejo = pagadas.reduce(
+                        (sum, c) => sum + Number(c.monto_recibido || valorCuotaVieja),
+                        0
+                    );
+                    const saldoDescontado = pendientes.length * valorCuotaVieja;
+                    const gananciaLiberada = Math.max(0, (totalPagadoViejo + saldoDescontado) - capitalOriginalViejo);
 
-                setInfoRenovacion({
-                    capitalOriginalViejo,
-                    interesViejo,
-                    montoTotalViejo,
-                    valorCuotaVieja,
-                    cuotasPagadasCount: pagadas.length,
-                    cuotasPendientesCount: pendientes.length,
-                    totalPagadoViejo,
-                    saldoDescontado,
-                    gananciaLiberada
-                });
+                    setInfoRenovacion({
+                        capitalOriginalViejo,
+                        interesViejo,
+                        montoTotalViejo,
+                        valorCuotaVieja,
+                        cuotasPagadasCount: pagadas.length,
+                        cuotasPendientesCount: pendientes.length,
+                        totalPagadoViejo,
+                        saldoDescontado,
+                        gananciaLiberada
+                    });
+                }
 
                 if (pViejo.cliente_id && !clienteId) setClienteId(pViejo.cliente_id);
                 if (pViejo.cobrador) setCobrador(pViejo.cobrador);
@@ -251,8 +253,8 @@ export default function NuevoPrestamo() {
 
             if (prestamoARenovar) {
                 await supabase.from('prestamos').update({ saldo_pendiente: 0, estado: 'renovado', fecha_cierre: fechaInicio }).eq('id', prestamoARenovar);
-                const { data: prestamoViejo } = await supabase.from('prestamos').select('valor_cuota').eq('id', prestamoARenovar).single();
-                if (prestamoViejo) {
+                const { data: prestamoViejo } = await supabase.from('prestamos').select('valor_cuota, tipo_prestamo').eq('id', prestamoARenovar).single();
+                if (prestamoViejo && prestamoViejo.tipo_prestamo !== 'mensual_interes') {
                     await supabase.from('historial_pagos')
                         .update({
                             estado_cobro: 'renovado',
@@ -261,6 +263,11 @@ export default function NuevoPrestamo() {
                             fecha_pago_real: fechaInicio
                         })
                         .eq('prestamo_id', prestamoARenovar).in('estado_cobro', ['pendiente', 'no_pago']);
+                }
+
+                const previos = JSON.parse(localStorage.getItem('anubis_cierres_post_cuadre') || '[]');
+                if (!previos.includes(prestamoARenovar)) {
+                    localStorage.setItem('anubis_cierres_post_cuadre', JSON.stringify([...previos, prestamoARenovar]));
                 }
             }
             navigate('/dashboard');
