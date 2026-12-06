@@ -11,12 +11,11 @@ const registrarCierrePostCuadre = (prestamoId) => {
         if (!previos.includes(prestamoId)) {
             localStorage.setItem('anubis_cierres_post_cuadre', JSON.stringify([...previos, prestamoId]));
         }
-    } catch {
-        // Ignorar errores de almacenamiento local
-    }
+    } catch { /* ignorar */ }
 };
 
 export default function CartulinaModal({ prestamo, onClose, onRenovar, onFinalizar, onUpdate, fechaRuta, fechaDesde, fechaHasta }) {
+    const [prestamoLocal, setPrestamoLocal] = useState(prestamo);
     const [cuotas, setCuotas] = useState([]);
     const [cargando, setCargando] = useState(true);
     const [cuotaParaNota, setCuotaParaNota] = useState(null);
@@ -28,26 +27,30 @@ export default function CartulinaModal({ prestamo, onClose, onRenovar, onFinaliz
     const [verMotivos, setVerMotivos] = useState(false);
     const [verCapital, setVerCapital] = useState(false);
 
-    const esActivo = estadoPrestamoLocal === 'activo';
+    const [editandoMonto, setEditandoMonto] = useState(false);
+    const [nuevoCapitalInput, setNuevoCapitalInput] = useState('');
+    const [nuevoPorcentajeInput, setNuevoPorcentajeInput] = useState('20');
+    const [guardandoMonto, setGuardandoMonto] = useState(false);
 
-    const getFechaLocal = () => new Date(new Date().getTime() - new Date().getTimezoneOffset() * 60000).toISOString().split('T')[0];
-    const hoyStr = getFechaLocal();
+    const esActivo = estadoPrestamoLocal === 'activo';
+    const hoyStr = new Date(new Date().getTime() - new Date().getTimezoneOffset() * 60000).toISOString().split('T')[0];
 
     const getTimestampLocalSQL = () => {
         const ahora = new Date();
-        const offsetEcuador = -5 * 60;
-        const localTime = new Date(ahora.getTime() + (ahora.getTimezoneOffset() + offsetEcuador) * 60000);
+        const localTime = new Date(ahora.getTime() + (ahora.getTimezoneOffset() - 300) * 60000);
         return localTime.toISOString().slice(0, 19).replace('T', ' ');
     };
 
     useEffect(() => {
         if (prestamo?.id) {
+            setPrestamoLocal(prestamo);
             fetchCuotas();
             setCobradorLocal(prestamo.cobrador || 'principal');
             setEstadoPrestamoLocal(prestamo.estado || 'activo');
             setCuotaParaNota(null);
+            setEditandoMonto(false);
         }
-    }, [prestamo?.id, prestamo?.estado]);
+    }, [prestamo]);
 
     const mostrarAlerta = (titulo, mensaje) => {
         setModalConf({
@@ -61,15 +64,19 @@ export default function CartulinaModal({ prestamo, onClose, onRenovar, onFinaliz
     const handleCambiarCobrador = async (nuevoCobrador) => {
         if (!esActivo) return;
         setCobradorLocal(nuevoCobrador);
+        const actualizado = { ...prestamoLocal, cobrador: nuevoCobrador };
+        setPrestamoLocal(actualizado);
+        onUpdate?.(actualizado, cuotas);
+
         const { error } = await supabase
             .from('prestamos')
             .update({ cobrador: nuevoCobrador })
-            .eq('id', prestamo.id);
+            .eq('id', prestamoLocal.id);
 
-        if (!error) {
-            if (onUpdate) onUpdate();
-        } else {
-            setCobradorLocal(prestamo.cobrador || 'principal');
+        if (error) {
+            setCobradorLocal(prestamoLocal.cobrador || 'principal');
+            setPrestamoLocal(prestamoLocal);
+            onUpdate?.(prestamoLocal, cuotas);
             mostrarAlerta('Error', 'Hubo un error al reasignar el cobrador.');
         }
     };
@@ -83,6 +90,93 @@ export default function CartulinaModal({ prestamo, onClose, onRenovar, onFinaliz
             .order('fecha_cobro', { ascending: true });
         if (data) setCuotas(data);
         setCargando(false);
+    };
+
+    const sinPagosRegistrados = useMemo(
+        () => !cargando && cuotas.length > 0 && cuotas.every(c => c.estado_cobro !== 'pagado' && c.estado_cobro !== 'renovado'),
+        [cargando, cuotas]
+    );
+
+    const abrirEditorMonto = () => {
+        const capActual = Number(prestamoLocal.monto_capital || prestamoLocal.monto_total || 0);
+        const intActual = prestamoLocal.interes_total != null
+            ? Number(prestamoLocal.interes_total)
+            : Math.max(0, Number(prestamoLocal.monto_total || 0) - capActual);
+        const porcDetectado = capActual > 0 ? Number(((intActual / capActual) * 100).toFixed(2)) : 20;
+
+        setNuevoCapitalInput(capActual.toString());
+        setNuevoPorcentajeInput(porcDetectado.toString());
+        setEditandoMonto(true);
+    };
+
+    const vistaPreviaEdicion = useMemo(() => {
+        const cap = parseFloat(nuevoCapitalInput);
+        const porc = parseFloat(nuevoPorcentajeInput);
+        const numCuotas = cuotas.length || 1;
+
+        if (isNaN(cap) || cap <= 0 || isNaN(porc) || porc < 0) {
+            return { valido: false, capital: 0, interes: 0, total: 0, cuota: 0, numCuotas };
+        }
+
+        const interes = Number(((cap * porc) / 100).toFixed(2));
+        const total = Number((cap + interes).toFixed(2));
+        const cuota = Number((total / numCuotas).toFixed(2));
+
+        return { valido: true, capital: cap, interes, total, cuota, numCuotas };
+    }, [nuevoCapitalInput, nuevoPorcentajeInput, cuotas.length]);
+
+    const solicitarGuardarMonto = (e) => {
+        e.preventDefault();
+        if (!esActivo || !sinPagosRegistrados) return;
+        if (!vistaPreviaEdicion.valido) {
+            mostrarAlerta('Datos inválidos', 'Ingresa un capital mayor a $0 y un porcentaje de interés válido.');
+            return;
+        }
+
+        setModalConf({
+            isOpen: true,
+            titulo: 'Confirmar Nuevo Monto',
+            mensaje: `¿Actualizar este crédito a $${vistaPreviaEdicion.capital.toFixed(2)} de capital ($${vistaPreviaEdicion.total.toFixed(2)} total en ${vistaPreviaEdicion.numCuotas} cuotas de $${vistaPreviaEdicion.cuota.toFixed(2)})?`,
+            accion: ejecutarGuardarMonto
+        });
+    };
+
+    const ejecutarGuardarMonto = async () => {
+        setModalConf({ isOpen: false, accion: null });
+        if (!esActivo || !sinPagosRegistrados || !vistaPreviaEdicion.valido) return;
+
+        setGuardandoMonto(true);
+        const { capital, interes, total, cuota } = vistaPreviaEdicion;
+
+        const { error } = await supabase
+            .from('prestamos')
+            .update({
+                monto_capital: capital,
+                interes_total: interes,
+                monto_total: total,
+                saldo_pendiente: total,
+                valor_cuota: cuota
+            })
+            .eq('id', prestamoLocal.id);
+
+        setGuardandoMonto(false);
+
+        if (error) {
+            mostrarAlerta('Error', 'No se pudo actualizar el monto del préstamo.');
+            return;
+        }
+
+        const actualizado = {
+            ...prestamoLocal,
+            monto_capital: capital,
+            interes_total: interes,
+            monto_total: total,
+            saldo_pendiente: total,
+            valor_cuota: cuota
+        };
+        setPrestamoLocal(actualizado);
+        setEditandoMonto(false);
+        onUpdate?.(actualizado, cuotas);
     };
 
     const cambiarEstadoCuota = (cuota) => {
@@ -110,14 +204,13 @@ export default function CartulinaModal({ prestamo, onClose, onRenovar, onFinaliz
         setModalConf({ isOpen: false, accion: null });
         if (!esActivo) return;
 
-        // Si auditas un mes distinto al actual (ej. diciembre), registra en la fecha de la cuota
         const fechaEfectivaFiltro =
             fechaDesde && fechaHasta
                 ? (hoyStr >= fechaDesde && hoyStr <= fechaHasta ? hoyStr : cuota.fecha_cobro)
                 : hoyStr;
 
         const fechaOperacion = fechaRuta || fechaEfectivaFiltro;
-        const monto = nuevoEstado === 'pagado' ? prestamo.valor_cuota : 0;
+        const monto = nuevoEstado === 'pagado' ? prestamoLocal.valor_cuota : 0;
         const fechaPagoReal = nuevoEstado === 'pagado' ? fechaOperacion : null;
         const fechaRegistroExacta = nuevoEstado === 'pagado' ? getTimestampLocalSQL() : null;
 
@@ -132,35 +225,36 @@ export default function CartulinaModal({ prestamo, onClose, onRenovar, onFinaliz
                 }
                 : c
         );
-        setCuotas(cuotasActualizadas);
-
-        const { error } = await supabase.from('historial_pagos').update({
-            estado_cobro: nuevoEstado,
-            monto_recibido: monto,
-            fecha_pago_real: fechaPagoReal,
-            fecha_registro: fechaRegistroExacta
-        }).eq('id', cuota.id);
-
-        if (error) {
-            fetchCuotas();
-            return;
-        }
 
         const totalPagado = cuotasActualizadas
             .filter(c => c.estado_cobro === 'pagado' || c.estado_cobro === 'renovado')
-            .reduce((sum, c) => sum + Number(c.monto_recibido || prestamo.valor_cuota || 0), 0);
-        const nuevoSaldo = Math.max(0, Number(prestamo.monto_total || 0) - totalPagado);
+            .reduce((sum, c) => sum + Number(c.monto_recibido || prestamoLocal.valor_cuota || 0), 0);
+        const nuevoSaldo = Math.max(0, Number(prestamoLocal.monto_total || 0) - totalPagado);
+        const prestamoActualizado = { ...prestamoLocal, saldo_pendiente: nuevoSaldo };
 
-        // Mantener el crédito activo hasta que el usuario pulse Finalizar o Renovar
-        await supabase
-            .from('prestamos')
-            .update({
+        // 1) Actualización instantánea (0 ms) en la cartulina y en el calendario/lista padre
+        setCuotas(cuotasActualizadas);
+        setPrestamoLocal(prestamoActualizado);
+        if (nuevoEstado === 'pagado') setEditandoMonto(false);
+        onUpdate?.(prestamoActualizado, cuotasActualizadas);
+
+        // 2) Guardado en paralelo en Supabase
+        const [{ error }] = await Promise.all([
+            supabase.from('historial_pagos').update({
+                estado_cobro: nuevoEstado,
+                monto_recibido: monto,
+                fecha_pago_real: fechaPagoReal,
+                fecha_registro: fechaRegistroExacta
+            }).eq('id', cuota.id),
+            supabase.from('prestamos').update({
                 estado: 'activo',
                 saldo_pendiente: nuevoSaldo
-            })
-            .eq('id', prestamo.id);
+            }).eq('id', prestamoLocal.id)
+        ]);
 
-        if (onUpdate) onUpdate();
+        if (error) {
+            fetchCuotas();
+        }
     };
 
     const guardarNota = async (cuotaId, nuevaNota) => {
@@ -177,8 +271,10 @@ export default function CartulinaModal({ prestamo, onClose, onRenovar, onFinaliz
             return;
         }
 
-        setCuotas(prev => prev.map(c => c.id === cuotaId ? { ...c, notas: notaFinal } : c));
+        const cuotasConNotaActualizada = cuotas.map(c => c.id === cuotaId ? { ...c, notas: notaFinal } : c);
+        setCuotas(cuotasConNotaActualizada);
         setCuotaParaNota(null);
+        onUpdate?.(prestamoLocal, cuotasConNotaActualizada);
     };
 
     const pedirConfirmacionFinalizar = () => {
@@ -188,7 +284,7 @@ export default function CartulinaModal({ prestamo, onClose, onRenovar, onFinaliz
             titulo: 'Finalizar Crédito',
             mensaje: '¿Seguro que deseas FINALIZAR este crédito? Las cuotas pendientes se marcarán como pagadas hoy y el excedente sobre el capital sumará a tu Ganancia Real.',
             accion: () => {
-                registrarCierrePostCuadre(prestamo.id);
+                registrarCierrePostCuadre(prestamoLocal.id);
                 setEstadoPrestamoLocal('completado');
                 onFinalizar();
                 setModalConf({ isOpen: false });
@@ -203,8 +299,8 @@ export default function CartulinaModal({ prestamo, onClose, onRenovar, onFinaliz
             titulo: 'Renovar Crédito',
             mensaje: '¿Estás seguro de renovar este crédito? Serás redirigido al formulario de nuevo préstamo.',
             accion: () => {
-                registrarCierrePostCuadre(prestamo.id);
-                onRenovar(prestamo.cliente_id, prestamo.id);
+                registrarCierrePostCuadre(prestamoLocal.id);
+                onRenovar(prestamoLocal.cliente_id, prestamoLocal.id);
                 setModalConf({ isOpen: false });
             }
         });
@@ -212,8 +308,8 @@ export default function CartulinaModal({ prestamo, onClose, onRenovar, onFinaliz
 
     const cuotasConNotas = cuotas.filter(c => c.notas && c.notas.trim() !== '');
     const estadoCapital = useMemo(
-        () => calcularEstadoCapitalCuotaFija(prestamo, cuotas),
-        [prestamo, cuotas]
+        () => calcularEstadoCapitalCuotaFija(prestamoLocal, cuotas),
+        [prestamoLocal, cuotas]
     );
     const cuotasPagadasCount = useMemo(
         () => cuotas.filter(c => c.estado_cobro === 'pagado').length,
@@ -245,7 +341,7 @@ export default function CartulinaModal({ prestamo, onClose, onRenovar, onFinaliz
                             )}
                         </div>
                         <div className="flex items-center gap-2">
-                            <button onClick={() => generarCartulinaPDF(prestamo, cuotas)} className="text-amber-500 hover:text-white transition p-1 flex items-center gap-1 font-black uppercase text-[10px] bg-amber-500/10 hover:bg-amber-500/30 px-2 rounded-md border border-amber-500/30">
+                            <button onClick={() => generarCartulinaPDF(prestamoLocal, cuotas)} className="text-amber-500 hover:text-white transition p-1 flex items-center gap-1 font-black uppercase text-[10px] bg-amber-500/10 hover:bg-amber-500/30 px-2 rounded-md border border-amber-500/30">
                                 <svg className="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M12 10v6m0 0l-3-3m3 3l3-3m2 8H7a2 2 0 01-2-2V5a2 2 0 012-2h5.586a1 1 0 01.707.293l5.414 5.414a1 1 0 01.293.707V19a2 2 0 01-2 2z" /></svg>
                                 PDF
                             </button>
@@ -263,17 +359,105 @@ export default function CartulinaModal({ prestamo, onClose, onRenovar, onFinaliz
                             </h2>
 
                             <div className="mb-4 text-sm font-bold leading-relaxed text-neutral-700">
-                                <div className="flex border-b border-neutral-200 border-dashed pb-1 mb-1">
-                                    <span className="w-20 text-neutral-400">Valor:</span>
-                                    <span>${prestamo.monto_total} ({prestamo.frecuencia})</span>
+                                <div className="flex items-center justify-between border-b border-neutral-200 border-dashed pb-1 mb-1">
+                                    <div className="flex items-center">
+                                        <span className="w-20 text-neutral-400">Valor:</span>
+                                        <span>${prestamoLocal.monto_total} ({prestamoLocal.frecuencia})</span>
+                                    </div>
+                                    {esActivo && sinPagosRegistrados && !editandoMonto && (
+                                        <button
+                                            type="button"
+                                            onClick={abrirEditorMonto}
+                                            className="text-[9px] bg-amber-100 text-amber-800 hover:bg-amber-200 border border-amber-300 px-2 py-0.5 rounded font-black uppercase tracking-wider transition"
+                                            title="Modificar monto antes del primer cobro"
+                                        >
+                                            ✏️ Editar Monto
+                                        </button>
+                                    )}
                                 </div>
+
+                                {esActivo && sinPagosRegistrados && editandoMonto && (
+                                    <form onSubmit={solicitarGuardarMonto} className="bg-amber-50 border border-amber-300 rounded-xl p-3 my-2 space-y-2.5 font-sans">
+                                        <div className="flex justify-between items-center">
+                                            <span className="text-[10px] font-black uppercase tracking-widest text-amber-900">
+                                                Modificar Monto Inicial (0 cuotas pagadas)
+                                            </span>
+                                            <button
+                                                type="button"
+                                                onClick={() => setEditandoMonto(false)}
+                                                className="text-amber-800 font-bold text-xs px-1"
+                                            >
+                                                ✕
+                                            </button>
+                                        </div>
+
+                                        <div className="grid grid-cols-2 gap-2">
+                                            <div>
+                                                <label className="block text-[9px] font-black uppercase text-amber-800 mb-1">
+                                                    Nuevo Capital ($)
+                                                </label>
+                                                <input
+                                                    type="number"
+                                                    step="0.01"
+                                                    min="1"
+                                                    required
+                                                    value={nuevoCapitalInput}
+                                                    onChange={(e) => setNuevoCapitalInput(e.target.value)}
+                                                    className="w-full bg-white border border-amber-300 rounded-lg p-2 text-xs font-black text-gray-900 outline-none focus:border-amber-500"
+                                                    autoFocus
+                                                />
+                                            </div>
+                                            <div>
+                                                <label className="block text-[9px] font-black uppercase text-amber-800 mb-1">
+                                                    Interés (%)
+                                                </label>
+                                                <input
+                                                    type="number"
+                                                    step="0.01"
+                                                    min="0"
+                                                    required
+                                                    value={nuevoPorcentajeInput}
+                                                    onChange={(e) => setNuevoPorcentajeInput(e.target.value)}
+                                                    className="w-full bg-white border border-amber-300 rounded-lg p-2 text-xs font-black text-gray-900 outline-none focus:border-amber-500"
+                                                />
+                                            </div>
+                                        </div>
+
+                                        {vistaPreviaEdicion.valido && (
+                                            <div className="bg-white/90 border border-amber-200 rounded-lg p-2 flex justify-between items-center text-[10px] font-bold text-gray-700">
+                                                <span>Total: <b className="text-gray-900">${vistaPreviaEdicion.total.toFixed(2)}</b> (Int:${vistaPreviaEdicion.interes.toFixed(2)})</span>
+                                                <span className="text-amber-700 font-black">
+                                                    {vistaPreviaEdicion.numCuotas} × ${vistaPreviaEdicion.cuota.toFixed(2)}
+                                                </span>
+                                            </div>
+                                        )}
+
+                                        <div className="flex gap-2">
+                                            <button
+                                                type="button"
+                                                onClick={() => setEditandoMonto(false)}
+                                                className="flex-1 bg-white border border-gray-300 text-gray-600 font-black py-2 rounded-lg text-[10px] uppercase tracking-wider hover:bg-gray-50"
+                                            >
+                                                Cancelar
+                                            </button>
+                                            <button
+                                                type="submit"
+                                                disabled={guardandoMonto || !vistaPreviaEdicion.valido}
+                                                className="flex-1 bg-amber-500 text-neutral-950 font-black py-2 rounded-lg text-[10px] uppercase tracking-wider hover:bg-amber-600 disabled:opacity-50"
+                                            >
+                                                {guardandoMonto ? 'Guardando...' : 'Guardar Cambios'}
+                                            </button>
+                                        </div>
+                                    </form>
+                                )}
+
                                 <div className="flex border-b border-neutral-200 border-dashed pb-1 mb-1">
                                     <span className="w-20 text-neutral-400">Cliente:</span>
-                                    <span className="truncate">{prestamo.clientes?.nombre}</span>
+                                    <span className="truncate">{prestamoLocal.clientes?.nombre}</span>
                                 </div>
                                 <div className="flex border-b border-neutral-200 border-dashed pb-1 mb-1">
                                     <span className="w-20 text-neutral-400">Fecha:</span>
-                                    <span>{prestamo.fecha_inicio || 'N/A'}</span>
+                                    <span>{prestamoLocal.fecha_inicio || 'N/A'}</span>
                                 </div>
                             </div>
 

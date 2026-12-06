@@ -9,15 +9,10 @@ import InyeccionCapitalModal from '../../components/InyeccionCapitalModal';
 import { generarReporteCarteraPDF } from '../../utils/generarReporteCarteraPDF';
 import { generarReporteCajaPDF } from '../../utils/generarReporteCajaPDF';
 import { generarReporteGananciasPDF } from '../../utils/generarReporteGananciasPDF';
-import {
-    calcularEstadoCapitalCuotaFija,
-    calcularGananciasEnRango,
-    normalizarFechaISO,
-    formatearFechaLatam
-} from '../../utils/finanzasCalculos';
+import { formatearFechaLatam } from '../../utils/finanzasCalculos';
+import { calcularResumenCartera, enriquecerPrestamosCartera } from '../../utils/carteraCalculos';
 
 const ACORDEONES_POR_PAGINA = 15;
-const FECHA_CORTE_HISTORICO = '2026-11-28';
 
 async function fetchAllRows(buildQuery) {
     const pageSize = 1000;
@@ -34,29 +29,6 @@ async function fetchAllRows(buildQuery) {
 
     return allData;
 }
-
-const obtenerFechaCierreEfectiva = (prestamo, cuotas = [], movimientos = []) => {
-    const cierreDirecto = normalizarFechaISO(prestamo.fecha_cierre);
-    if (cierreDirecto) return cierreDirecto;
-
-    if (prestamo.tipo_prestamo === 'mensual_interes') {
-        let maxFechaMov = '';
-        movimientos.forEach(m => {
-            if (m.prestamo_id === prestamo.id) {
-                const f = normalizarFechaISO(m.fecha);
-                if (f && f > maxFechaMov) maxFechaMov = f;
-            }
-        });
-        return maxFechaMov;
-    }
-
-    let maxFechaPago = '';
-    cuotas.forEach(c => {
-        const f = normalizarFechaISO(c.fecha_pago_real || c.fecha_cobro);
-        if (f && f > maxFechaPago) maxFechaPago = f;
-    });
-    return maxFechaPago;
-};
 
 export default function ListaPrestamos() {
     const { user } = useAuth();
@@ -91,7 +63,7 @@ export default function ListaPrestamos() {
         try { return JSON.parse(sessionStorage.getItem('anubis_inyecciones_v9')) || []; } catch { return []; }
     });
 
-    const [cargando, setCargando] = useState(true);
+    const [cargando, setCargando] = useState(() => prestamos.length === 0);
     const [prestamoSeleccionado, setPrestamoSeleccionado] = useState(null);
 
     useEffect(() => {
@@ -113,7 +85,7 @@ export default function ListaPrestamos() {
     }, [user]);
 
     const fetchDatosDashboard = async () => {
-        setCargando(true);
+        if (prestamos.length === 0) setCargando(true);
 
         const [dataPrestamos, dataPagos, dataMovimientos, dataInyecciones] = await Promise.all([
             fetchAllRows(() =>
@@ -180,130 +152,45 @@ export default function ListaPrestamos() {
         return mapa;
     }, [pagosLiquidados]);
 
-    const todosLosActivos = useMemo(() => {
-        return prestamos.filter(p => p.estado === 'activo');
-    }, [prestamos]);
+    const prestamosEnriquecidos = useMemo(
+        () => enriquecerPrestamosCartera(prestamos, pagosPorPrestamo),
+        [prestamos, pagosPorPrestamo]
+    );
+
+    const todosLosActivos = useMemo(
+        () => prestamosEnriquecidos.filter(p => p.estado === 'activo'),
+        [prestamosEnriquecidos]
+    );
 
     const resumenFinanciero = useMemo(() => {
-        let capitalTotalActivoPropio = 0;
-        let cajaDisponible = 0;
+        let cierresManualesHoy = [];
+        try {
+            cierresManualesHoy = JSON.parse(localStorage.getItem('anubis_cierres_post_cuadre') || '[]');
+        } catch {
+            cierresManualesHoy = [];
+        }
 
-        const inicioControlCaja = inyeccionesCapital.length > 0
-            ? inyeccionesCapital.reduce(
-                (min, item) => (item.created_at && item.created_at < min ? item.created_at : min),
-                inyeccionesCapital[0].created_at
-            )
-            : null;
-        const inicioControlISO = normalizarFechaISO(inicioControlCaja);
-
-        const prestamosNuevosDesdeControl = new Set();
-        const clientesConNuevoPrestamoHoy = new Set();
-
-        prestamos.forEach(p => {
-            if (Boolean(p.es_capital_ajeno)) return;
-            const fechaRegISO = normalizarFechaISO(p.fecha_registro);
-
-            if (inicioControlISO && fechaRegISO && fechaRegISO >= inicioControlISO) {
-                prestamosNuevosDesdeControl.add(p.id);
-            }
-            if (fechaRegISO === FECHA_CORTE_HISTORICO) {
-                clientesConNuevoPrestamoHoy.add(p.cliente_id);
-            }
-        });
-
-        const cierresManualesHoy = JSON.parse(localStorage.getItem('anubis_cierres_post_cuadre') || '[]');
-
-        prestamos.forEach(p => {
-            if (Boolean(p.es_capital_ajeno)) return;
-
-            const creadoDesdeControl = prestamosNuevosDesdeControl.has(p.id);
-
-            if (p.tipo_prestamo === 'mensual_interes') {
-                const capActual = Math.max(0, Number(p.monto_capital || 0));
-
-                if (p.estado === 'activo') {
-                    capitalTotalActivoPropio += capActual;
-                    if (creadoDesdeControl) {
-                        cajaDisponible -= capActual;
-                    }
-                } else if (!creadoDesdeControl) {
-                    const fechaCierre = obtenerFechaCierreEfectiva(p, [], movimientosLibreta);
-                    if (
-                        (fechaCierre && fechaCierre > FECHA_CORTE_HISTORICO) ||
-                        cierresManualesHoy.includes(p.id)
-                    ) {
-                        cajaDisponible += capActual;
-                    }
-                }
-            } else {
-                const cuotasPrestamo = pagosPorPrestamo[p.id] || [];
-                const estadoCap = calcularEstadoCapitalCuotaFija(p, cuotasPrestamo);
-
-                if (p.estado === 'activo') {
-                    capitalTotalActivoPropio += estadoCap.capitalEnCalle;
-                }
-
-                if (creadoDesdeControl) {
-                    cajaDisponible += estadoCap.capitalRecuperado - estadoCap.capitalOriginal;
-                } else if (p.estado === 'activo') {
-                    cajaDisponible += estadoCap.capitalRecuperado;
-                } else {
-                    const fechaCierre = obtenerFechaCierreEfectiva(p, cuotasPrestamo);
-                    const esCierreConNuevoPrestamoHoy =
-                        fechaCierre === FECHA_CORTE_HISTORICO &&
-                        clientesConNuevoPrestamoHoy.has(p.cliente_id);
-
-                    if (
-                        (fechaCierre && fechaCierre > FECHA_CORTE_HISTORICO) ||
-                        esCierreConNuevoPrestamoHoy ||
-                        cierresManualesHoy.includes(p.id)
-                    ) {
-                        cajaDisponible += estadoCap.capitalRecuperado;
-                    }
-                }
-            }
-        });
-
-        movimientosLibreta.forEach(mov => {
-            if (Boolean(mov.prestamos?.es_capital_ajeno)) return;
-            if (mov.tipo !== 'abono_capital') return;
-            if (prestamosNuevosDesdeControl.has(mov.prestamo_id)) return;
-
-            const fechaMov = normalizarFechaISO(mov.fecha);
-            if (fechaMov && fechaMov > FECHA_CORTE_HISTORICO) {
-                cajaDisponible += Number(mov.monto || 0);
-            }
-        });
-
-        const totalInyectado = inyeccionesCapital.reduce((sum, i) => sum + Number(i.monto || 0), 0);
-        cajaDisponible += totalInyectado;
-
-        const { totalGanancia } = calcularGananciasEnRango(
+        return calcularResumenCartera({
             prestamos,
             pagosPorPrestamo,
             movimientosLibreta,
+            inyeccionesCapital,
+            cierresManualesHoy,
             fechaDesde,
             fechaHasta
-        );
-
-        return {
-            capitalTotalActivoPropio,
-            cajaDisponible,
-            totalInyectado,
-            gananciaRango: totalGanancia
-        };
+        });
     }, [prestamos, pagosPorPrestamo, movimientosLibreta, inyeccionesCapital, fechaDesde, fechaHasta]);
 
     const clientesAgrupados = useMemo(() => {
         const mapa = {};
-        prestamos.forEach(p => {
+        prestamosEnriquecidos.forEach(p => {
             if (!p.clientes) return;
             const clienteId = p.clientes.id;
             if (!mapa[clienteId]) mapa[clienteId] = { ...p.clientes, prestamos: [] };
             mapa[clienteId].prestamos.push(p);
         });
         return Object.values(mapa).filter(c => c.nombre.toLowerCase().includes(busqueda.toLowerCase()));
-    }, [prestamos, busqueda]);
+    }, [prestamosEnriquecidos, busqueda]);
 
     const totalPaginas = Math.ceil(clientesAgrupados.length / ACORDEONES_POR_PAGINA);
     const clientesPaginados = clientesAgrupados.slice((pagina - 1) * ACORDEONES_POR_PAGINA, pagina * ACORDEONES_POR_PAGINA);

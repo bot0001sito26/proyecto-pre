@@ -9,7 +9,7 @@ import Suspendido from './pages/Suspendido';
 import CalendarioCobros from './pages/prestamista/CalendarioCobros';
 import ListaPrestamos from './pages/prestamista/ListaPrestamos';
 import CobrosPeriodicos from './pages/prestamista/CobrosPeriodicos';
-
+import CuadreDiario from './pages/prestamista/CuadreDiario';
 // Guardián para usuarios logueados
 const ProtectedRoute = ({ children }) => {
   const { user, perfil, loading } = useAuth();
@@ -76,6 +76,7 @@ export default function App() {
               <ListaPrestamos />
             </ProtectedRoute>
           } />
+          <Route path="/cuadre-diario" element={<CuadreDiario />} />
 
           {/* Si escriben una ruta que no existe, los manda al login */}
           <Route path="*" element={<Navigate to="/login" replace />} />

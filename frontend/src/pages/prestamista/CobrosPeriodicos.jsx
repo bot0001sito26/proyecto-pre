@@ -6,6 +6,17 @@ import CartulinaModal from '../../components/CartulinaModal';
 import LibretaInteresAbiertoModal from '../../components/LibretaInteresAbiertoModal';
 import { formatearFechaLatam } from '../../utils/finanzasCalculos';
 
+const esFrecuenciaPeriodica = (freq) => {
+    if (!freq || typeof freq !== 'string') return false;
+    const f = freq.trim().toLowerCase();
+    if (f === 'mensual') return true;
+    if (f.startsWith('dias_')) {
+        const dias = parseInt(f.split('_')[1], 10);
+        return !Number.isNaN(dias) && dias > 1;
+    }
+    return false;
+};
+
 const sumarDias = (fechaBaseStr, dias) => {
     const [a, m, d] = fechaBaseStr.split('-').map(Number);
     const fecha = new Date(Date.UTC(a, m - 1, d));
@@ -137,18 +148,37 @@ export default function CobrosPeriodicos() {
     const [cobradorActivo, setCobradorActivo] = useState('todos');
     const [busqueda, setBusqueda] = useState('');
 
-    const [prestamos, setPrestamos] = useState([]);
-    const [cargando, setCargando] = useState(true);
+    const cacheKey = user?.id ? `anubis_periodicos_v1_${user.id}` : null;
+
+    const [prestamos, setPrestamos] = useState(() => {
+        if (!cacheKey) return [];
+        try {
+            return JSON.parse(sessionStorage.getItem(cacheKey)) || [];
+        } catch {
+            return [];
+        }
+    });
+
+    const [cargando, setCargando] = useState(() => {
+        if (!cacheKey) return true;
+        try {
+            const guardado = sessionStorage.getItem(cacheKey);
+            return !guardado || JSON.parse(guardado).length === 0;
+        } catch {
+            return true;
+        }
+    });
+
     const [prestamoSeleccionado, setPrestamoSeleccionado] = useState(null);
 
     useEffect(() => {
         if (user?.id) fetchPrestamosPeriodicos();
-    }, [user, modalidadActiva]);
+    }, [user]);
 
     const fetchPrestamosPeriodicos = async () => {
-        setCargando(true);
+        if (prestamos.length === 0) setCargando(true);
 
-        let query = supabase
+        const { data, error } = await supabase
             .from('prestamos')
             .select(`
                 id, monto_total, monto_capital, frecuencia, fecha_inicio, estado, valor_cuota, cobrador, tipo_prestamo, es_capital_ajeno,
@@ -157,141 +187,154 @@ export default function CobrosPeriodicos() {
                 movimientos_mensuales ( tipo, monto, fecha )
             `)
             .eq('prestamista_id', user.id)
-            .eq('estado', 'activo');
-
-        if (modalidadActiva === 'semanal') query = query.eq('frecuencia', 'dias_7');
-        else if (modalidadActiva === 'quincenal') query = query.eq('frecuencia', 'dias_15');
-        else if (modalidadActiva === 'mensual') query = query.eq('frecuencia', 'mensual');
-        else if (modalidadActiva === 'especial') query = query.like('frecuencia', 'dias_%').neq('frecuencia', 'dias_7').neq('frecuencia', 'dias_15');
-
-        const { data, error } = await query;
+            .eq('estado', 'activo')
+            .neq('frecuencia', 'diario')
+            .neq('frecuencia', 'dias_1');
 
         if (!error && data) {
-            const procesados = data.map(p => {
-                let fechaVencimiento = 'Sin fecha';
-                let atrasado = false;
-                let mensajeAtraso = '';
-                let capitalActivo = parseFloat(p.monto_total);
-                let interesCicloActual = capitalActivo * 0.20;
+            const procesados = data
+                .filter(p => esFrecuenciaPeriodica(p.frecuencia))
+                .map(p => {
+                    let fechaVencimiento = 'Sin fecha';
+                    let atrasado = false;
+                    let mensajeAtraso = '';
+                    let capitalActivo = parseFloat(p.monto_total);
+                    let interesCicloActual = capitalActivo * 0.20;
 
-                if (p.tipo_prestamo === 'mensual_interes') {
-                    const isFrecuenciaPorDias = p.frecuencia?.startsWith('dias_');
-                    const diasFrecuencia = isFrecuenciaPorDias ? parseInt(p.frecuencia.split('_')[1], 10) : 30;
-                    const isPersonalizado = isFrecuenciaPorDias && p.frecuencia !== 'dias_7' && p.frecuencia !== 'dias_15';
+                    if (p.tipo_prestamo === 'mensual_interes') {
+                        const isFrecuenciaPorDias = p.frecuencia?.startsWith('dias_');
+                        const diasFrecuencia = isFrecuenciaPorDias ? parseInt(p.frecuencia.split('_')[1], 10) : 30;
+                        const isPersonalizado = isFrecuenciaPorDias && p.frecuencia !== 'dias_7' && p.frecuencia !== 'dias_15';
 
-                    let cortesPorMes = 1;
-                    if (p.frecuencia === 'dias_7') cortesPorMes = 4;
-                    else if (p.frecuencia === 'dias_15') cortesPorMes = 2;
-                    else if (isPersonalizado) cortesPorMes = 1;
+                        let cortesPorMes = 1;
+                        if (p.frecuencia === 'dias_7') cortesPorMes = 4;
+                        else if (p.frecuencia === 'dias_15') cortesPorMes = 2;
+                        else if (isPersonalizado) cortesPorMes = 1;
 
-                    const cortesParaRecalcular = Math.max(1, Math.round(cortesPorMes));
-                    const capitalOriginal = parseFloat(p.monto_total);
-                    const movimientos = p.movimientos_mensuales || [];
+                        const cortesParaRecalcular = Math.max(1, Math.round(cortesPorMes));
+                        const capitalOriginal = parseFloat(p.monto_total);
+                        const movimientos = p.movimientos_mensuales || [];
 
-                    const obtenerCapitalEnFecha = (fechaInicioBloque) => {
-                        const abonosHastaEsaFecha = movimientos
-                            .filter(m => m.tipo === 'abono_capital' && m.fecha <= fechaInicioBloque)
+                        const obtenerCapitalEnFecha = (fechaInicioBloque) => {
+                            const abonosHastaEsaFecha = movimientos
+                                .filter(m => m.tipo === 'abono_capital' && m.fecha <= fechaInicioBloque)
+                                .reduce((sum, m) => sum + parseFloat(m.monto), 0);
+                            return Math.max(0, capitalOriginal - abonosHastaEsaFecha);
+                        };
+
+                        const abonosTotales = movimientos
+                            .filter(m => m.tipo === 'abono_capital')
                             .reduce((sum, m) => sum + parseFloat(m.monto), 0);
-                        return Math.max(0, capitalOriginal - abonosHastaEsaFecha);
-                    };
 
-                    const abonosTotales = movimientos
-                        .filter(m => m.tipo === 'abono_capital')
-                        .reduce((sum, m) => sum + parseFloat(m.monto), 0);
+                        capitalActivo = Math.max(0, capitalOriginal - abonosTotales);
+                        interesCicloActual = (capitalActivo * 0.20) / cortesPorMes;
 
-                    capitalActivo = Math.max(0, capitalOriginal - abonosTotales);
-                    // Interés exacto del ciclo según el capital activo actual (descontando abonos)
-                    interesCicloActual = (capitalActivo * 0.20) / cortesPorMes;
+                        const pagado = movimientos.filter(m => m.tipo === 'pago_interes').reduce((sum, m) => sum + parseFloat(m.monto), 0);
+                        const ajustes = movimientos.filter(m => m.tipo === 'ajuste_interes').reduce((sum, m) => sum + parseFloat(m.monto), 0);
 
-                    const pagado = movimientos.filter(m => m.tipo === 'pago_interes').reduce((sum, m) => sum + parseFloat(m.monto), 0);
-                    const ajustes = movimientos.filter(m => m.tipo === 'ajuste_interes').reduce((sum, m) => sum + parseFloat(m.monto), 0);
+                        let generado = 0;
+                        let fechaInicioMesLogico = p.fecha_inicio;
+                        let capitalDelBloqueActual = capitalOriginal;
+                        let interesEsteCorte = (capitalDelBloqueActual * 0.20) / cortesPorMes;
 
-                    let generado = 0;
-                    let fechaInicioMesLogico = p.fecha_inicio;
-                    let capitalDelBloqueActual = capitalOriginal;
-                    let interesEsteCorte = (capitalDelBloqueActual * 0.20) / cortesPorMes;
+                        if (isFrecuenciaPorDias) {
+                            let iteracionCorte = 1;
+                            let fechaCorteEfectiva = sumarDias(p.fecha_inicio, diasFrecuencia);
 
-                    if (isFrecuenciaPorDias) {
-                        let iteracionCorte = 1;
-                        let fechaCorteEfectiva = sumarDias(p.fecha_inicio, diasFrecuencia);
+                            while (fechaCorteEfectiva < hoyStr) {
+                                if ((iteracionCorte - 1) % cortesParaRecalcular === 0) {
+                                    capitalDelBloqueActual = obtenerCapitalEnFecha(fechaInicioMesLogico);
+                                    interesEsteCorte = (capitalDelBloqueActual * 0.20) / cortesPorMes;
+                                }
 
-                        while (fechaCorteEfectiva < hoyStr) {
-                            if ((iteracionCorte - 1) % cortesParaRecalcular === 0) {
+                                generado += interesEsteCorte;
+
+                                if (iteracionCorte % cortesParaRecalcular === 0) {
+                                    fechaInicioMesLogico = fechaCorteEfectiva;
+                                }
+
+                                iteracionCorte++;
+                                fechaCorteEfectiva = sumarDias(p.fecha_inicio, diasFrecuencia * iteracionCorte);
+                            }
+
+                            fechaVencimiento = fechaCorteEfectiva;
+                        } else {
+                            let iteracionCorte = 1;
+                            let fechaCorteEfectiva = sumarMesesPreservandoDia(p.fecha_inicio, iteracionCorte);
+
+                            while (fechaCorteEfectiva < hoyStr) {
                                 capitalDelBloqueActual = obtenerCapitalEnFecha(fechaInicioMesLogico);
                                 interesEsteCorte = (capitalDelBloqueActual * 0.20) / cortesPorMes;
-                            }
 
-                            generado += interesEsteCorte;
+                                generado += interesEsteCorte;
 
-                            if (iteracionCorte % cortesParaRecalcular === 0) {
                                 fechaInicioMesLogico = fechaCorteEfectiva;
+                                iteracionCorte++;
+                                fechaCorteEfectiva = sumarMesesPreservandoDia(p.fecha_inicio, iteracionCorte);
                             }
 
-                            iteracionCorte++;
-                            fechaCorteEfectiva = sumarDias(p.fecha_inicio, diasFrecuencia * iteracionCorte);
+                            fechaVencimiento = fechaCorteEfectiva;
                         }
 
-                        fechaVencimiento = fechaCorteEfectiva;
-                    } else {
-                        let iteracionCorte = 1;
-                        let fechaCorteEfectiva = sumarMesesPreservandoDia(p.fecha_inicio, iteracionCorte);
-
-                        while (fechaCorteEfectiva < hoyStr) {
-                            capitalDelBloqueActual = obtenerCapitalEnFecha(fechaInicioMesLogico);
-                            interesEsteCorte = (capitalDelBloqueActual * 0.20) / cortesPorMes;
-
-                            generado += interesEsteCorte;
-
-                            fechaInicioMesLogico = fechaCorteEfectiva;
-                            iteracionCorte++;
-                            fechaCorteEfectiva = sumarMesesPreservandoDia(p.fecha_inicio, iteracionCorte);
-                        }
-
-                        fechaVencimiento = fechaCorteEfectiva;
-                    }
-
-                    const pendiente = Math.max(0, generado - pagado - ajustes);
-                    if (pendiente > 0.01) {
-                        atrasado = true;
-                        mensajeAtraso = `Deuda: $${pendiente.toFixed(2)}`;
-                    }
-
-                } else {
-                    const pendientes = (p.historial_pagos || [])
-                        .filter(pago => pago.estado_cobro === 'pendiente' || pago.estado_cobro === 'no_pago')
-                        .sort((a, b) => a.fecha_cobro.localeCompare(b.fecha_cobro));
-
-                    if (pendientes.length > 0) {
-                        fechaVencimiento = pendientes[0].fecha_cobro;
-                        const cuotasVencidas = pendientes.filter(pago => pago.fecha_cobro < hoyStr).length;
-
-                        if (cuotasVencidas > 0) {
+                        const pendiente = Math.max(0, generado - pagado - ajustes);
+                        if (pendiente > 0.01) {
                             atrasado = true;
-                            mensajeAtraso = `${cuotasVencidas} cuota(s) vencida(s)`;
+                            mensajeAtraso = `Deuda: $${pendiente.toFixed(2)}`;
                         }
-                    } else {
-                        fechaVencimiento = p.fecha_inicio;
-                    }
-                }
 
-                return {
-                    ...p,
-                    fechaVencimiento,
-                    atrasado,
-                    mensajeAtraso,
-                    capitalActivo,
-                    interesCicloActual
-                };
-            });
+                    } else {
+                        const pendientes = (p.historial_pagos || [])
+                            .filter(pago => pago.estado_cobro === 'pendiente' || pago.estado_cobro === 'no_pago')
+                            .sort((a, b) => a.fecha_cobro.localeCompare(b.fecha_cobro));
+
+                        if (pendientes.length > 0) {
+                            fechaVencimiento = pendientes[0].fecha_cobro;
+                            const cuotasVencidas = pendientes.filter(pago => pago.fecha_cobro < hoyStr).length;
+
+                            if (cuotasVencidas > 0) {
+                                atrasado = true;
+                                mensajeAtraso = `${cuotasVencidas} cuota(s) vencida(s)`;
+                            }
+                        } else {
+                            fechaVencimiento = p.fecha_inicio;
+                        }
+                    }
+
+                    return {
+                        ...p,
+                        fechaVencimiento,
+                        atrasado,
+                        mensajeAtraso,
+                        capitalActivo,
+                        interesCicloActual
+                    };
+                });
+
             setPrestamos(procesados);
-        } else {
-            setPrestamos([]);
+            if (cacheKey) {
+                try {
+                    sessionStorage.setItem(cacheKey, JSON.stringify(procesados));
+                } catch {
+                    // Ignorar error de cuota
+                }
+            }
         }
         setCargando(false);
     };
 
     const prestamosFiltrados = useMemo(() => {
         const filtrados = prestamos.filter(p => {
+            const f = (p.frecuencia || '').trim().toLowerCase();
+            let coincideModalidad = true;
+            if (modalidadActiva === 'semanal') coincideModalidad = f === 'dias_7';
+            else if (modalidadActiva === 'quincenal') coincideModalidad = f === 'dias_15';
+            else if (modalidadActiva === 'mensual') coincideModalidad = f === 'mensual';
+            else if (modalidadActiva === 'especial') {
+                coincideModalidad = f.startsWith('dias_') && f !== 'dias_1' && f !== 'dias_7' && f !== 'dias_15';
+            }
+
+            if (!coincideModalidad) return false;
+
             const cobradorReal = p.cobrador || 'principal';
             const coincideCobrador = cobradorActivo === 'todos' || cobradorReal === cobradorActivo;
             const termino = busqueda.toLowerCase().trim();
@@ -346,7 +389,7 @@ export default function CobrosPeriodicos() {
             if (!a.atrasado && b.atrasado) return 1;
             return a.fechaVencimiento.localeCompare(b.fechaVencimiento);
         });
-    }, [prestamos, cobradorActivo, busqueda]);
+    }, [prestamos, modalidadActiva, cobradorActivo, busqueda]);
 
     const registrarCierrePostCuadre = (prestamoId) => {
         const previos = JSON.parse(localStorage.getItem('anubis_cierres_post_cuadre') || '[]');
@@ -401,20 +444,23 @@ export default function CobrosPeriodicos() {
                     ))}
                 </div>
 
-                <div className="bg-white p-3 rounded-2xl shadow-sm border border-gray-100 flex flex-col md:flex-row gap-3 relative overflow-hidden">
+                <div className="bg-white p-3 rounded-2xl shadow-sm border border-gray-100 relative overflow-hidden">
                     <div className="absolute top-0 left-0 w-1 h-full bg-amber-500"></div>
-                    <div className="flex-1 relative">
-                        <svg className="w-5 h-5 absolute left-3 top-1/2 -translate-y-1/2 text-gray-400" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M21 21l-6-6m2-5a7 7 0 11-14 0 7 7 0 0114 0z" /></svg>
-                        <input
-                            type="text" placeholder="Buscar cliente..." value={busqueda} onChange={(e) => setBusqueda(e.target.value)}
-                            className="w-full bg-gray-50 border border-gray-200 text-gray-800 rounded-xl pl-10 pr-3 py-3 outline-none font-bold text-sm focus:border-amber-500 transition"
-                        />
+
+                    <div className="flex flex-col md:flex-row gap-3">
+                        <div className="flex-1 relative">
+                            <svg className="w-5 h-5 absolute left-3 top-1/2 -translate-y-1/2 text-gray-400" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M21 21l-6-6m2-5a7 7 0 11-14 0 7 7 0 0114 0z" /></svg>
+                            <input
+                                type="text" placeholder="Buscar cliente..." value={busqueda} onChange={(e) => setBusqueda(e.target.value)}
+                                className="w-full bg-gray-50 border border-gray-200 text-gray-800 rounded-xl pl-10 pr-3 py-3 outline-none font-bold text-sm focus:border-amber-500 transition"
+                            />
+                        </div>
+                        <select value={cobradorActivo} onChange={(e) => setCobradorActivo(e.target.value)} className="w-full md:w-1/3 bg-gray-50 border border-gray-200 text-gray-800 rounded-xl p-3 outline-none font-bold text-sm focus:border-amber-500 transition">
+                            <option value="todos">Todos (Cobradores)</option>
+                            <option value="principal">Solo Míos</option>
+                            <option value="ayudante">Ayudante</option>
+                        </select>
                     </div>
-                    <select value={cobradorActivo} onChange={(e) => setCobradorActivo(e.target.value)} className="w-full md:w-1/3 bg-gray-50 border border-gray-200 text-gray-800 rounded-xl p-3 outline-none font-bold text-sm focus:border-amber-500 transition">
-                        <option value="todos">Todos (Cobradores)</option>
-                        <option value="principal">Solo Míos</option>
-                        <option value="ayudante">Ayudante</option>
-                    </select>
                 </div>
 
                 <div className="space-y-3">

@@ -24,30 +24,37 @@ export default function DashboardPrestamista() {
         } catch { return true; }
     });
 
+    // Acordeón de atrasados recogido por defecto
+    const [verMorosos, setVerMorosos] = useState(false);
+
     useEffect(() => {
         if (user?.id) cargarDatosDashboard();
     }, [user]);
 
     const cargarDatosDashboard = async () => {
-        const { data, error } = await supabase
-            .from('historial_pagos')
-            .select(`
-                id, fecha_cobro,
-                prestamos!inner ( id, valor_cuota, estado, clientes ( id, nombre ) )
-            `)
-            .eq('prestamos.estado', 'activo')
-            .neq('prestamos.tipo_prestamo', 'mensual_interes')
-            .in('estado_cobro', ['pendiente', 'no_pago'])
-            .lt('fecha_cobro', hoyStr)
-            .order('fecha_cobro', { ascending: true });
+        const [{ data, error }, { data: prestamosExpirados }] = await Promise.all([
+            supabase
+                .from('historial_pagos')
+                .select(`
+                    id, fecha_cobro,
+                    prestamos!inner ( id, prestamista_id, valor_cuota, estado, clientes ( id, nombre ) )
+                `)
+                .eq('prestamos.prestamista_id', user.id)
+                .eq('prestamos.estado', 'activo')
+                .neq('prestamos.tipo_prestamo', 'mensual_interes')
+                .in('estado_cobro', ['pendiente', 'no_pago'])
+                .lt('fecha_cobro', hoyStr)
+                .order('fecha_cobro', { ascending: true }),
 
-        const { data: prestamosExpirados } = await supabase
-            .from('prestamos')
-            .select(`
-                id, monto_total, valor_cuota, fecha_inicio, frecuencia, clientes ( id, nombre )
-            `)
-            .eq('estado', 'activo')
-            .neq('tipo_prestamo', 'mensual_interes');
+            supabase
+                .from('prestamos')
+                .select(`
+                    id, monto_total, valor_cuota, fecha_inicio, frecuencia, clientes ( id, nombre )
+                `)
+                .eq('prestamista_id', user.id)
+                .eq('estado', 'activo')
+                .neq('tipo_prestamo', 'mensual_interes')
+        ]);
 
         if (!error && data) {
             const mapaClientes = {};
@@ -62,7 +69,7 @@ export default function DashboardPrestamista() {
                         fecha_mas_antigua: pago.fecha_cobro,
                         deuda_total: Number(pago.prestamos.valor_cuota),
                         cuotas_caidas: 1,
-                        orden: 2 // Prioridad 2: Cuotas atrasadas normales
+                        orden: 2
                     };
                 } else {
                     mapaClientes[cliente.id].deuda_total += Number(pago.prestamos.valor_cuota);
@@ -91,7 +98,7 @@ export default function DashboardPrestamista() {
                                     fecha_mas_antigua: fechaFinStr,
                                     deuda_total: Number(p.monto_total || 0),
                                     cuotas_caidas: 'Plazo Cumplido',
-                                    orden: 1 // Prioridad 1: Plazo Cumplido
+                                    orden: 1
                                 };
                             } else {
                                 mapaClientes[p.clientes.id].cuotas_caidas = 'Plazo Cumplido';
@@ -102,7 +109,6 @@ export default function DashboardPrestamista() {
                 });
             }
 
-            // Ordenamiento por prioridad (orden 1 primero) y luego por fecha
             const resultado = Object.values(mapaClientes).sort((a, b) => {
                 if (a.orden !== b.orden) return a.orden - b.orden;
                 return new Date(a.fecha_mas_antigua) - new Date(b.fecha_mas_antigua);
@@ -140,7 +146,7 @@ export default function DashboardPrestamista() {
                 </button>
             </div>
 
-            <div className="px-4 mx-auto max-w-3xl space-y-6">
+            <div className="px-4 mx-auto max-w-3xl space-y-4">
                 <div className="grid grid-cols-3 gap-3 md:gap-5">
                     <Link to="/prestamos" className="bg-white p-4 rounded-2xl shadow-sm border border-gray-100 text-center active:scale-95 transition block hover:border-amber-300 group">
                         <svg className="w-7 h-7 mx-auto mb-2 text-neutral-400 group-hover:text-amber-500 transition-colors" fill="none" stroke="currentColor" viewBox="0 0 24 24">
@@ -162,57 +168,92 @@ export default function DashboardPrestamista() {
                     </Link>
                 </div>
 
-                <div className="bg-white rounded-2xl shadow-sm overflow-hidden border border-red-100 flex flex-col max-h-80">
-                    <div className="bg-red-50/50 p-4 border-b border-red-100 flex items-center justify-between z-10 sticky top-0">
+                {/* Acceso rápido compacto al Cuadre de Caja arriba de Atrasados */}
+                <div className="flex justify-end">
+                    <Link
+                        to="/cuadre-diario"
+                        className="inline-flex items-center gap-2 bg-white hover:bg-blue-50 text-blue-700 border border-blue-200/80 hover:border-blue-300 px-3.5 py-2 rounded-xl shadow-sm transition active:scale-95"
+                        title="Abrir Cuadre Diario de Caja"
+                    >
+                        <svg className="w-4 h-4 text-blue-600" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                            <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2.2} d="M9 7h6m0 10v-3m-3 3h.01M9 17h.01M9 14h.01M12 14h.01M15 11h.01M12 11h.01M9 11h.01M7 21h10a2 2 0 002-2V5a2 2 0 00-2-2H7a2 2 0 00-2 2v14a2 2 0 002 2z" />
+                        </svg>
+                        <span className="text-[11px] font-black uppercase tracking-wider">Cuadre de Caja</span>
+                        <svg className="w-3.5 h-3.5 text-blue-400" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                            <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2.5} d="M9 5l7 7-7 7" />
+                        </svg>
+                    </Link>
+                </div>
+
+                {/* Acordeón Atrasos / Vencidos (recogido por defecto) */}
+                <div className="bg-white rounded-2xl shadow-sm overflow-hidden border border-red-100 flex flex-col">
+                    <button
+                        type="button"
+                        onClick={() => setVerMorosos(prev => !prev)}
+                        aria-expanded={verMorosos}
+                        className="w-full bg-red-50/50 hover:bg-red-50/90 p-4 flex items-center justify-between transition text-left"
+                    >
                         <h2 className="font-bold text-red-700 flex items-center gap-2 text-sm uppercase tracking-wider">
-                            <svg className="w-5 h-5 text-red-500" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                            <svg className="w-5 h-5 text-red-500 shrink-0" fill="none" stroke="currentColor" viewBox="0 0 24 24">
                                 <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M12 9v2m0 4h.01m-6.938 4h13.856c1.54 0 2.502-1.667 1.732-3L13.732 4c-.77-1.333-2.694-1.333-3.464 0L3.34 16c-.77 1.333.192 3 1.732 3z" />
                             </svg>
                             Prioridad: Atrasos / Vencidos
                         </h2>
-                        <span className="bg-red-100 text-red-800 text-[10px] px-3 py-1 rounded-full font-black uppercase tracking-widest">
-                            {morosos.length} Clientes
-                        </span>
-                    </div>
+                        <div className="flex items-center gap-2 shrink-0">
+                            <span className="bg-red-100 text-red-800 text-[10px] px-3 py-1 rounded-full font-black uppercase tracking-widest">
+                                {cargando ? '...' : `${morosos.length} Clientes`}
+                            </span>
+                            <svg
+                                className={`w-4 h-4 text-red-600 transition-transform duration-200 ${verMorosos ? 'rotate-180' : ''}`}
+                                fill="none"
+                                stroke="currentColor"
+                                viewBox="0 0 24 24"
+                            >
+                                <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2.5} d="M19 9l-7 7-7-7" />
+                            </svg>
+                        </div>
+                    </button>
 
-                    <div className="overflow-y-auto flex-1 p-2">
-                        {cargando ? (
-                            <div className="flex justify-center py-6">
-                                <div className="w-6 h-6 border-2 border-red-500 border-t-transparent rounded-full animate-spin"></div>
-                            </div>
-                        ) : morosos.length === 0 ? (
-                            <p className="text-center text-sm text-gray-400 py-6 font-medium">¡Excelente! Tu cartera está al día.</p>
-                        ) : (
-                            <ul className="space-y-2">
-                                {morosos.map((m) => (
-                                    <li key={m.id} className="p-3 bg-white border border-gray-100 rounded-xl shadow-sm hover:shadow-md transition flex justify-between items-center">
-                                        <div>
-                                            <p className="font-bold text-neutral-800 text-sm truncate max-w-[150px]">{m.nombre}</p>
-                                            {typeof m.cuotas_caidas === 'string' && (
-                                                <p className="text-[10px] font-black text-red-500 uppercase mt-1">{m.cuotas_caidas}</p>
-                                            )}
-                                        </div>
-                                        <div className="text-right flex items-center gap-3">
-                                            <div className="text-right">
-                                                <p className="font-black text-red-600 text-base leading-none">${m.deuda_total.toFixed(2)}</p>
-                                                {typeof m.cuotas_caidas === 'number' && (
-                                                    <span className="text-[9px] text-gray-400 font-bold uppercase">{m.cuotas_caidas} cuotas</span>
+                    {verMorosos && (
+                        <div className="overflow-y-auto max-h-72 p-2 border-t border-red-100">
+                            {cargando ? (
+                                <div className="flex justify-center py-6">
+                                    <div className="w-6 h-6 border-2 border-red-500 border-t-transparent rounded-full animate-spin"></div>
+                                </div>
+                            ) : morosos.length === 0 ? (
+                                <p className="text-center text-sm text-gray-400 py-6 font-medium">¡Excelente! Tu cartera está al día.</p>
+                            ) : (
+                                <ul className="space-y-2">
+                                    {morosos.map((m) => (
+                                        <li key={m.id} className="p-3 bg-white border border-gray-100 rounded-xl shadow-sm hover:shadow-md transition flex justify-between items-center">
+                                            <div>
+                                                <p className="font-bold text-neutral-800 text-sm truncate max-w-[150px]">{m.nombre}</p>
+                                                {typeof m.cuotas_caidas === 'string' && (
+                                                    <p className="text-[10px] font-black text-red-500 uppercase mt-1">{m.cuotas_caidas}</p>
                                                 )}
                                             </div>
-                                            <Link to="/prestamos" state={{ abrirPrestamoId: m.prestamo_id }} className="bg-red-50 text-red-600 p-2 rounded-lg hover:bg-red-100 transition">
-                                                <svg className="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                                                    <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2.5} d="M9 5l7 7-7 7" />
-                                                </svg>
-                                            </Link>
-                                        </div>
-                                    </li>
-                                ))}
-                            </ul>
-                        )}
-                    </div>
+                                            <div className="text-right flex items-center gap-3">
+                                                <div className="text-right">
+                                                    <p className="font-black text-red-600 text-base leading-none">${m.deuda_total.toFixed(2)}</p>
+                                                    {typeof m.cuotas_caidas === 'number' && (
+                                                        <span className="text-[9px] text-gray-400 font-bold uppercase">{m.cuotas_caidas} cuotas</span>
+                                                    )}
+                                                </div>
+                                                <Link to="/prestamos" state={{ abrirPrestamoId: m.prestamo_id }} className="bg-red-50 text-red-600 p-2 rounded-lg hover:bg-red-100 transition">
+                                                    <svg className="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                                                        <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2.5} d="M9 5l7 7-7 7" />
+                                                    </svg>
+                                                </Link>
+                                            </div>
+                                        </li>
+                                    ))}
+                                </ul>
+                            )}
+                        </div>
+                    )}
                 </div>
 
-                <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+                <div className="grid grid-cols-1 md:grid-cols-2 gap-4 pt-1">
                     <div className="bg-white rounded-2xl shadow-sm overflow-hidden border border-gray-100 p-5 text-center flex flex-col justify-between h-full">
                         <div>
                             <div className="w-10 h-10 bg-amber-500/10 rounded-full flex items-center justify-center mx-auto mb-2">
