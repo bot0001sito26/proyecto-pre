@@ -1,7 +1,7 @@
 import jsPDF from 'jspdf';
 import autoTable from 'jspdf-autotable';
-import supabase from '../supabaseClient';
-import { calcularEstadoCapitalCuotaFija, normalizarFechaISO, formatearFechaLatam } from './finanzasCalculos';
+import supabase from '../../supabaseClient';
+import { calcularEstadoCapitalCuotaFija, normalizarFechaISO, formatearFechaLatam } from '../calculos/finanzasCalculos';
 
 const agregarPaginacion = (doc) => {
     const pageCount = doc.internal.getNumberOfPages();
@@ -13,6 +13,25 @@ const agregarPaginacion = (doc) => {
         doc.setTextColor(150, 150, 150);
         doc.text(`Página ${i} de ${pageCount}`, pageWidth - 14, pageHeight - 10, { align: 'right' });
     }
+};
+
+const obtenerModalidadYDuracion = (p) => {
+    if (p.tipo_prestamo === 'mensual_interes') {
+        return { texto: 'Mensual (Interés)', diasEstimados: null };
+    }
+    const f = (p.frecuencia || '').toLowerCase();
+    if (f === 'diario' || f === 'dias_1') return { texto: 'Diario', diasEstimados: 30 };
+    if (f === 'semanal' || f === 'dias_7') return { texto: 'Semanal', diasEstimados: 28 };
+    if (f === 'quincenal' || f === 'dias_15') return { texto: 'Quincenal', diasEstimados: 30 };
+    if (f === 'mensual') return { texto: 'Mensual', diasEstimados: 30 };
+    if (f.startsWith('dias_')) {
+        const d = parseInt(f.split('_')[1], 10) || 30;
+        return { texto: `Cada ${d} días`, diasEstimados: d };
+    }
+    return {
+        texto: p.frecuencia ? p.frecuencia.charAt(0).toUpperCase() + p.frecuencia.slice(1) : 'Diario',
+        diasEstimados: 30
+    };
 };
 
 export const generarReporteCarteraPDF = async (prestamos, fechaDesde, fechaHasta, pagosPorPrestamo = {}) => {
@@ -68,19 +87,19 @@ export const generarReporteCarteraPDF = async (prestamos, fechaDesde, fechaHasta
     let totalInteresEsperado = 0;
     let totalInteresCobrado = 0;
 
-    const prestamosOrdenados = [...prestamos].sort((a, b) => new Date(a.fecha_inicio) - new Date(b.fecha_inicio));
+    const prestamosOrdenados = [...prestamos].sort((a, b) =>
+        (normalizarFechaISO(a.fecha_inicio) || '').localeCompare(normalizarFechaISO(b.fecha_inicio) || '')
+    );
 
     prestamosOrdenados.forEach((p, index) => {
         const esPeriodico = p.tipo_prestamo === 'mensual_interes';
         const fechaInicioISO = normalizarFechaISO(p.fecha_inicio);
+        const { texto: modalidadTexto, diasEstimados } = obtenerModalidadYDuracion(p);
 
         let fechaFinEstimada = 'Indefinido';
-        if (!esPeriodico && fechaInicioISO) {
+        if (!esPeriodico && fechaInicioISO && diasEstimados) {
             const fecha = new Date(`${fechaInicioISO}T12:00:00`);
-            if (p.frecuencia === 'diario') fecha.setDate(fecha.getDate() + 30);
-            else if (p.frecuencia === 'semanal') fecha.setDate(fecha.getDate() + 28);
-            else if (p.frecuencia === 'quincenal') fecha.setDate(fecha.getDate() + 30);
-            else if (p.frecuencia === 'mensual') fecha.setDate(fecha.getDate() + 30);
+            fecha.setDate(fecha.getDate() + diasEstimados);
             fechaFinEstimada = formatearFechaLatam(fecha.toISOString().split('T')[0]);
         }
 
@@ -108,7 +127,7 @@ export const generarReporteCarteraPDF = async (prestamos, fechaDesde, fechaHasta
         }
 
         let estadoTexto = 'Activo';
-        let interesFilaDisplay = esPeriodico
+        const interesFilaDisplay = esPeriodico
             ? `$${interesFila.toFixed(2)} /mes`
             : `$${interesFila.toFixed(2)}`;
 
@@ -119,10 +138,6 @@ export const generarReporteCarteraPDF = async (prestamos, fechaDesde, fechaHasta
             estadoTexto = 'Renovado';
             if (!esPeriodico) totalInteresCobrado += Number(p.interes_total || 0);
         }
-
-        const modalidadTexto = esPeriodico
-            ? 'Mensual (Interés)'
-            : (p.frecuencia ? p.frecuencia.charAt(0).toUpperCase() + p.frecuencia.slice(1) : 'Diario');
 
         tableRows.push([
             index + 1,

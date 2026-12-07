@@ -2,13 +2,13 @@ import { useState, useEffect, useMemo } from 'react';
 import { useNavigate } from 'react-router-dom';
 import supabase from '../supabaseClient';
 import ConfirmModal from './ConfirmModal';
-import { generarLibretaPDF } from '../utils/generarLibretaPDF';
+import { generarLibretaPDF } from '../utils/pdf/generarLibretaPDF';
 import {
     obtenerInfoFrecuencia,
     calcularEstadoLibreta,
     sumarDias,
     sumarMesesPreservandoDia
-} from '../utils/libretaCalculos';
+} from '../utils/calculos/libretaCalculos';
 import CronogramaCortes from './libreta/CronogramaCortes';
 import HistorialTransaccionesLibreta from './libreta/HistorialTransaccionesLibreta';
 import PanelCierreLibreta from './libreta/PanelCierreLibreta';
@@ -309,13 +309,14 @@ export default function LibretaInteresAbiertoModal({ prestamo, onClose, onFinali
         setCargando(true);
 
         const movs = [];
-        if (capitalActualEnVivo > 0) {
+        // Solo registramos abono_capital en cierre definitivo; en renovación el saldo se cruza contra el nuevo préstamo
+        if (!esRenovacion && capitalActualEnVivo > 0) {
             movs.push({
                 prestamo_id: prestamoId,
                 fecha: hoyStr,
                 tipo: 'abono_capital',
                 monto: capitalActualEnVivo,
-                notas: esRenovacion ? 'Liquidación de capital por renovación' : 'Liquidación total del capital'
+                notas: 'Liquidación total del capital'
             });
         }
         if (intCobrado > 0) {
@@ -343,21 +344,25 @@ export default function LibretaInteresAbiertoModal({ prestamo, onClose, onFinali
             await supabase.from('movimientos_mensuales').insert(movs);
         }
 
-        await supabase.from('prestamos').update({
-            monto_capital: 0,
-            saldo_pendiente: 0,
-            estado: esRenovacion ? 'renovado' : 'cerrado',
-            fecha_cierre: hoyStr
-        }).eq('id', prestamoId);
-
         setModoLiquidacion(false);
 
         if (!esRenovacion) {
+            await supabase.from('prestamos').update({
+                monto_capital: 0,
+                saldo_pendiente: 0,
+                estado: 'cerrado',
+                fecha_cierre: hoyStr
+            }).eq('id', prestamoId);
+
             if (onFinalizar) onFinalizar();
             return;
         }
 
-        // Redirigir siempre al formulario de Nuevo Préstamo con el cliente y datos previos preseleccionados
+        // En renovación: conservamos saldo_pendiente intacto hasta confirmar el nuevo préstamo (igual que los diarios)
+        await supabase.from('prestamos').update({
+            saldo_pendiente: capitalActualEnVivo
+        }).eq('id', prestamoId);
+
         onClose();
         navigate('/nuevo-prestamo', {
             state: {
@@ -366,6 +371,7 @@ export default function LibretaInteresAbiertoModal({ prestamo, onClose, onFinali
                 prestamoPrevio: {
                     tipo_prestamo: 'mensual_interes',
                     monto_capital: montoTotal,
+                    saldo_pendiente: capitalActualEnVivo,
                     frecuencia,
                     cobrador: cobradorLocal,
                     es_capital_ajeno: es_capital_ajeno || false

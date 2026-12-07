@@ -1,5 +1,6 @@
 import jsPDF from 'jspdf';
 import autoTable from 'jspdf-autotable';
+import { formatearFechaLatam } from '../calculos/finanzasCalculos';
 
 const agregarPaginacion = (doc) => {
     const pageCount = doc.internal.getNumberOfPages();
@@ -13,6 +14,17 @@ const agregarPaginacion = (doc) => {
     }
 };
 
+const etiquetaModalidadCorta = (prestamo) => {
+    if (prestamo.tipo_prestamo === 'mensual_interes') return 'Mensual';
+    const f = (prestamo.frecuencia || '').toLowerCase();
+    if (f === 'diario' || f === 'dias_1') return 'Diario';
+    if (f === 'semanal' || f === 'dias_7') return 'Sem (7d)';
+    if (f === 'quincenal' || f === 'dias_15') return 'Quinc';
+    if (f === 'mensual') return 'Mensual';
+    if (f.startsWith('dias_')) return `${f.split('_')[1]} días`;
+    return prestamo.frecuencia ? prestamo.frecuencia.charAt(0).toUpperCase() + prestamo.frecuencia.slice(1, 5) : 'Diario';
+};
+
 export const generarReporteRutaPDF = (pagos, fecha, totalEsperado, totalCobrado) => {
     if (!pagos || pagos.length === 0) {
         alert("No hay datos para exportar.");
@@ -24,7 +36,7 @@ export const generarReporteRutaPDF = (pagos, fecha, totalEsperado, totalCobrado)
     doc.text("ANUBIS", 14, 20);
     doc.setFontSize(12);
     doc.setTextColor(100, 100, 100);
-    doc.text(`Reporte de Ruta - Fecha: ${fecha}`, 14, 28);
+    doc.text(`Reporte de Ruta - Fecha: ${formatearFechaLatam(fecha)}`, 14, 28);
 
     const tableColumn = ["#", "Cliente", "Teléfono", "Mod.", "Cuota", "Cant.", "Total", "Estado", "Motivo"];
     const tableRows = [];
@@ -35,8 +47,7 @@ export const generarReporteRutaPDF = (pagos, fecha, totalEsperado, totalCobrado)
         else if (p.estado_cobro === 'no_pago') estadoTexto = 'Atrasado';
         else if (p.estado_cobro === 'al_dia') estadoTexto = 'Al Día';
 
-        const esPeriodico = p.prestamos.tipo_prestamo === 'mensual_interes';
-        const modalidadTexto = esPeriodico ? 'Mensual' : (p.prestamos.frecuencia ? p.prestamos.frecuencia.charAt(0).toUpperCase() + p.prestamos.frecuencia.slice(1, 4) : 'Diar');
+        const modalidadTexto = etiquetaModalidadCorta(p.prestamos);
 
         const valorCuotaNum = Number(p.prestamos.valor_cuota || 0);
         const montoRecibidoNum = estadoTexto === 'Pagado' ? Number(p.monto_recibido || valorCuotaNum) : 0;
@@ -74,7 +85,7 @@ export const generarReporteRutaPDF = (pagos, fecha, totalEsperado, totalCobrado)
         alternateRowStyles: { fillColor: [250, 250, 250] },
         columnStyles: {
             0: { cellWidth: 8 }, 1: { cellWidth: 35 }, 2: { cellWidth: 20 },
-            3: { cellWidth: 15 }, 4: { cellWidth: 15 }, 5: { cellWidth: 12, halign: 'center' },
+            3: { cellWidth: 16 }, 4: { cellWidth: 15 }, 5: { cellWidth: 12, halign: 'center' },
             6: { cellWidth: 18, fontStyle: 'bold' }, 7: { cellWidth: 18 }, 8: { cellWidth: 'auto' }
         },
         didParseCell: function (data) {

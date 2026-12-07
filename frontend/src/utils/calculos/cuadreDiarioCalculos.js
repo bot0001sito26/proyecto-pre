@@ -1,5 +1,5 @@
-import supabase from '../supabaseClient';
-import { normalizarFechaISO, obtenerCapitalOriginal } from './finanzasCalculos';
+import supabase from '../../supabaseClient';
+import { normalizarFechaISO, obtenerCapitalOriginal } from '../calculos/finanzasCalculos';
 
 export const esPrestamoDiario = (prestamo) => {
     const f = (prestamo?.frecuencia || '').trim().toLowerCase();
@@ -8,9 +8,6 @@ export const esPrestamoDiario = (prestamo) => {
     return false;
 };
 
-// Convierte timestamps a fecha YYYY-MM-DD local de Ecuador:
-// - Si trae zona horaria (Z o +00:00, como fecha_registro de Postgres), convierte a America/Guayaquil.
-// - Si ya viene sin zona horaria (YYYY-MM-DD o timestamp local), toma los primeros 10 caracteres.
 const convertirTimestampAFechaEcuador = (timestamp) => {
     if (!timestamp) return null;
     const str = String(timestamp).trim();
@@ -34,7 +31,6 @@ const convertirTimestampAFechaEcuador = (timestamp) => {
     }).format(fechaObj);
 };
 
-// Día real en que salió el dinero de Caja al entregar un préstamo
 const obtenerFechaDesembolsoPrestamo = (prestamo) => {
     const fechaInicio = normalizarFechaISO(prestamo?.fecha_inicio);
     const fechaRegistro = convertirTimestampAFechaEcuador(prestamo?.fecha_registro);
@@ -45,9 +41,6 @@ const obtenerFechaDesembolsoPrestamo = (prestamo) => {
     return fechaInicio || fechaRegistro || null;
 };
 
-// Desglosa pagos de cuota fija aplicando la regla estricta:
-// 1) Primero se recupera el 100% del capital original, al final el interés.
-// 2) Las cuotas pendientes ('renovado') usan la fecha real de renovación resuelta.
 const desglosarCuotaFijaCapitalPrimero = (prestamo, listaPagos = [], fechaRenovacionReal = null) => {
     const capitalOriginal = Math.max(0, Number(obtenerCapitalOriginal(prestamo) || 0));
     const fechaCierre = normalizarFechaISO(prestamo?.fecha_cierre);
@@ -300,6 +293,9 @@ export async function obtenerCuadreConsolidadoPorFecha(prestamistaId, fechaSelec
 
     // 2. Periódicos de interés abierto (movimientos_mensuales)
     movimientosDia.forEach(mov => {
+        // Ignoramos liquidaciones virtuales de renovación antiguas para no duplicar efectivo en cobros
+        if ((mov.notas || '').toLowerCase().includes('liquidación de capital por renovación')) return;
+
         const monto = Number(Number(mov.monto || 0).toFixed(2));
         if (monto <= 0) return;
 
@@ -328,7 +324,7 @@ export async function obtenerCuadreConsolidadoPorFecha(prestamistaId, fechaSelec
         });
     });
 
-    // 2b. Préstamo mensual_interes renovado hoy con saldo de capital pendiente
+    // 2b. Préstamo mensual_interes renovado hoy con saldo de capital pendiente (cruce de renovación)
     prestamos.forEach(p => {
         if (p.tipo_prestamo !== 'mensual_interes' || p.estado !== 'renovado') return;
         const fechaRenovReal = resolverFechaRealRenovacion(p);
@@ -337,12 +333,9 @@ export async function obtenerCuadreConsolidadoPorFecha(prestamistaId, fechaSelec
         const clienteId = p.clientes?.id;
         if (!clienteId) return;
 
-        const abonos = abonosPorPrestamo[p.id] || [];
-        const abonosHoy = abonos
-            .filter(a => normalizarFechaISO(a.fecha) === fechaSeleccionada)
-            .reduce((sum, a) => sum + Number(a.monto || 0), 0);
-
-        if (abonosHoy > 0) return;
+        const abonos = (abonosPorPrestamo[p.id] || []).filter(
+            a => !(a.notas || '').toLowerCase().includes('liquidación de capital por renovación')
+        );
 
         const abonosPrevios = abonos
             .filter(a => {
@@ -358,6 +351,28 @@ export async function obtenerCuadreConsolidadoPorFecha(prestamistaId, fechaSelec
             descuentoRenovacionPorCliente[clienteId] = Number(
                 ((descuentoRenovacionPorCliente[clienteId] || 0) + capitalPendiente).toFixed(2)
             );
+
+            movimientos.push({
+                id: `renov_per_${p.id}_${fechaSeleccionada}`,
+                prestamoId: p.id,
+                clienteNombre: p.clientes?.nombre || 'Cliente',
+                categoria: 'periodico',
+                subtipo: abonosPrevios > 0
+                    ? `Renovación periódica ($${capitalOriginal.toFixed(2)} - $${abonosPrevios.toFixed(2)} abonado = $${capitalPendiente.toFixed(2)} descontado)`
+                    : `Renovación periódica ($${capitalPendiente.toFixed(2)} capital pend. descontado)`,
+                esRenovacion: true,
+                esSalida: false,
+                cobrador: p.cobrador || 'principal',
+                esAjeno: Boolean(p.es_capital_ajeno),
+                cobrado: 0,
+                caja: 0,
+                salidaCaja: 0,
+                ajeno: 0,
+                gananciaCobros: 0,
+                gananciaRenovacion: 0,
+                ganancia: 0,
+                montoDescontadoCruce: capitalPendiente
+            });
         }
     });
 

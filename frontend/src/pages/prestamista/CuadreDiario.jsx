@@ -1,9 +1,9 @@
 import { useState, useEffect, useMemo, useCallback } from 'react';
 import { Link } from 'react-router-dom';
 import { useAuth } from '../../context/AuthContext';
-import { formatearFechaLatam } from '../../utils/finanzasCalculos';
-import { obtenerCuadreConsolidadoPorFecha, resumirMovimientosCuadre } from '../../utils/cuadreDiarioCalculos';
-import { generarCuadreDiarioPDF } from '../../utils/generarCuadreDiarioPDF';
+import { formatearFechaLatam } from '../../utils/calculos/finanzasCalculos';
+import { obtenerCuadreConsolidadoPorFecha, resumirMovimientosCuadre } from '../../utils/calculos/cuadreDiarioCalculos';
+import { generarCuadreDiarioPDF } from '../../utils/pdf/generarCuadreDiarioPDF';
 
 const getFechaLocal = (diasOffset = 0) => {
     const fecha = new Date();
@@ -42,12 +42,10 @@ export default function CuadreDiario() {
         }
     });
 
-    // Acordeones recogidos por defecto
     const [verCobros, setVerCobros] = useState(false);
     const [verSalidas, setVerSalidas] = useState(false);
     const [verRenovaciones, setVerRenovaciones] = useState(false);
 
-    // Límites para scroll infinito progresivo
     const [limiteCobros, setLimiteCobros] = useState(LOTE_SCROLL);
     const [limiteSalidas, setLimiteSalidas] = useState(LOTE_SCROLL);
     const [limiteRenovaciones, setLimiteRenovaciones] = useState(LOTE_SCROLL);
@@ -87,7 +85,6 @@ export default function CuadreDiario() {
         return () => { activo = false; };
     }, [user, fechaSeleccionada, cacheKey]);
 
-    // Reinicia el paginado de scroll infinito al cambiar filtros o fecha
     useEffect(() => {
         setLimiteCobros(LOTE_SCROLL);
         setLimiteSalidas(LOTE_SCROLL);
@@ -133,7 +130,6 @@ export default function CuadreDiario() {
         <div className="min-h-screen bg-gray-50 p-4 pb-20 overflow-x-hidden w-full font-sans">
             <div className="max-w-2xl mx-auto space-y-4">
 
-                {/* Encabezado */}
                 <div className="flex items-center justify-between">
                     <Link to="/dashboard" className="text-neutral-400 hover:text-amber-600 transition flex items-center gap-1 font-bold text-xs uppercase tracking-widest">
                         <svg className="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2.5} d="M10 19l-7-7m0 0l7-7m-7 7h18" /></svg>
@@ -167,9 +163,7 @@ export default function CuadreDiario() {
                     </div>
                 </div>
 
-                {/* Controles + Resumen Limpio */}
                 <div className="bg-white p-4 rounded-2xl shadow-sm border border-gray-100 space-y-4">
-                    {/* Selector de Cartera */}
                     <div className="grid grid-cols-3 gap-1 bg-gray-100 p-1 rounded-xl">
                         {[
                             { id: 'todos', label: 'Todos' },
@@ -187,7 +181,6 @@ export default function CuadreDiario() {
                         ))}
                     </div>
 
-                    {/* Fecha y Cobrador */}
                     <div className="flex flex-col sm:flex-row gap-2.5">
                         <div className="flex-1 flex items-center gap-1.5">
                             <input
@@ -223,7 +216,6 @@ export default function CuadreDiario() {
                         </select>
                     </div>
 
-                    {/* Total Recaudado en Efectivo */}
                     <div className="pt-3 border-t border-gray-100 flex items-baseline justify-between">
                         <div>
                             <p className="text-[10px] font-black text-gray-400 uppercase tracking-widest">
@@ -238,7 +230,6 @@ export default function CuadreDiario() {
                         </p>
                     </div>
 
-                    {/* Movimiento de Caja y Ganancia */}
                     <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5">
                         <div className="bg-blue-50/80 border border-blue-200 rounded-xl p-3">
                             <p className="text-[10px] font-black text-blue-700 uppercase tracking-widest">Meter a Caja</p>
@@ -277,7 +268,6 @@ export default function CuadreDiario() {
                         </div>
                     </div>
 
-                    {/* Balance Neto de Caja del Día (Entró - Salió) */}
                     {(resumen.caja > 0 || resumen.salidaCaja > 0) && (
                         <div className="bg-gray-50 border border-gray-200/80 rounded-xl px-3.5 py-2 flex items-center justify-between text-xs">
                             <span className="font-bold text-gray-500 uppercase tracking-wider text-[10px]">
@@ -291,7 +281,6 @@ export default function CuadreDiario() {
                         </div>
                     )}
 
-                    {/* Aviso solo si hubo renovaciones ese día */}
                     {resumen.gananciaRenovacion > 0 && (
                         <div className="bg-amber-50 border border-amber-200 rounded-xl px-3.5 py-2.5 flex items-center justify-between gap-2">
                             <div>
@@ -309,7 +298,7 @@ export default function CuadreDiario() {
                     )}
                 </div>
 
-                {/* Acordeón 1: Cobros del Día (con scroll infinito) */}
+                {/* Acordeón 1: Cobros del Día */}
                 <div className="bg-white rounded-2xl shadow-sm border border-gray-100 overflow-hidden">
                     <button
                         type="button"
@@ -409,7 +398,7 @@ export default function CuadreDiario() {
                     )}
                 </div>
 
-                {/* Acordeón 2: Salidas de Caja / Préstamos Entregados (con scroll infinito) */}
+                {/* Acordeón 2: Salidas de Caja */}
                 {!cargando && salidasDelDia.length > 0 && (
                     <div className="bg-white rounded-2xl shadow-sm border border-rose-200/80 overflow-hidden">
                         <button
@@ -494,7 +483,7 @@ export default function CuadreDiario() {
                     </div>
                 )}
 
-                {/* Acordeón 3: Renovaciones del día (con scroll infinito) */}
+                {/* Acordeón 3: Renovaciones del día */}
                 {!cargando && renovacionesDelDia.length > 0 && (
                     <div className="bg-white rounded-2xl shadow-sm border border-amber-200/80 overflow-hidden">
                         <button
@@ -504,12 +493,14 @@ export default function CuadreDiario() {
                             className="w-full px-4 py-3.5 bg-amber-50/70 hover:bg-amber-50 flex items-center justify-between gap-2 transition text-left"
                         >
                             <h2 className="text-xs font-black text-amber-900 uppercase tracking-wider">
-                                Renovaciones del Día — Sacar de Caja ({renovacionesDelDia.length})
+                                Renovaciones del Día ({renovacionesDelDia.length})
                             </h2>
                             <div className="flex items-center gap-2 shrink-0">
-                                <span className="text-xs font-black text-amber-900 bg-amber-100 px-2.5 py-0.5 rounded-full">
-                                    +${resumen.gananciaRenovacion.toFixed(2)}
-                                </span>
+                                {resumen.gananciaRenovacion > 0 && (
+                                    <span className="text-xs font-black text-amber-900 bg-amber-100 px-2.5 py-0.5 rounded-full">
+                                        +${resumen.gananciaRenovacion.toFixed(2)}
+                                    </span>
+                                )}
                                 <svg
                                     className={`w-4 h-4 text-amber-800 transition-transform duration-200 ${verRenovaciones ? 'rotate-180' : ''}`}
                                     fill="none"
@@ -544,7 +535,9 @@ export default function CuadreDiario() {
                                             )}
                                         </div>
                                         <span className="font-black text-sm text-amber-800 shrink-0">
-                                            +${mov.gananciaRenovacion.toFixed(2)}
+                                            {mov.gananciaRenovacion > 0
+                                                ? `+$${mov.gananciaRenovacion.toFixed(2)}`
+                                                : `-$${Number(mov.montoDescontadoCruce || 0).toFixed(2)} cruce`}
                                         </span>
                                     </div>
                                 ))}

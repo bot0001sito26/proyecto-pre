@@ -1,7 +1,7 @@
 import jsPDF from 'jspdf';
 import autoTable from 'jspdf-autotable';
-import supabase from '../supabaseClient';
-import { calcularGananciasEnRango, formatearFechaLatam } from './finanzasCalculos';
+import supabase from '../../supabaseClient';
+import { calcularGananciasEnRango, formatearFechaLatam } from '../calculos/finanzasCalculos';
 
 const agregarPaginacion = (doc) => {
     const pageCount = doc.internal.getNumberOfPages();
@@ -61,7 +61,6 @@ export const generarReporteGananciasPDF = async (fechaDesde, fechaHasta, prestam
         })
     ]);
 
-    // Filtrar en JS para no perder préstamos antiguos donde tipo_prestamo sea null
     const prestamosFijos = todosPrestamosPropios.filter(p => p.tipo_prestamo !== 'mensual_interes');
 
     const pagosPorPrestamo = {};
@@ -113,6 +112,14 @@ export const generarReporteGananciasPDF = async (fechaDesde, fechaHasta, prestam
         `$${t.monto.toFixed(2)}`
     ]);
 
+    tableRows.push([
+        '',
+        '',
+        'TOTAL UTILIDAD NETA',
+        `${transacciones.length} movimiento(s)`,
+        `$${totalGanancia.toFixed(2)}`
+    ]);
+
     autoTable(doc, {
         startY: 62,
         head: [tableColumn],
@@ -124,9 +131,15 @@ export const generarReporteGananciasPDF = async (fechaDesde, fechaHasta, prestam
         columnStyles: {
             0: { cellWidth: 10 },
             1: { cellWidth: 25 },
-            2: { cellWidth: 60 },
-            3: { cellWidth: 60 },
-            4: { cellWidth: 25, fontStyle: 'bold', textColor: [22, 163, 74] }
+            2: { cellWidth: 58 },
+            3: { cellWidth: 62 },
+            4: { cellWidth: 27, fontStyle: 'bold', halign: 'right', textColor: [22, 163, 74] }
+        },
+        didParseCell: (data) => {
+            if (data.section === 'body' && data.row.index === tableRows.length - 1) {
+                data.cell.styles.fillColor = [254, 252, 232];
+                data.cell.styles.fontStyle = 'bold';
+            }
         }
     });
 

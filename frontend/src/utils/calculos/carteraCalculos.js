@@ -2,7 +2,7 @@ import {
     calcularEstadoCapitalCuotaFija,
     calcularGananciasEnRango,
     normalizarFechaISO
-} from './finanzasCalculos';
+} from '../calculos/finanzasCalculos';
 
 export const FECHA_CORTE_HISTORICO = '2026-11-28';
 

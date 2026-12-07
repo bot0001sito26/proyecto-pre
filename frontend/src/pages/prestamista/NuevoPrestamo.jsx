@@ -3,6 +3,21 @@ import supabase from '../../supabaseClient';
 import { useAuth } from '../../context/AuthContext';
 import { useNavigate, Link, useLocation } from 'react-router-dom';
 
+const limpiarCachesCuadre = () => {
+    try {
+        sessionStorage.removeItem('anubis_morosos');
+        Object.keys(sessionStorage).forEach(k => {
+            if (
+                k.startsWith('anubis_cuadre_v1_') ||
+                k.startsWith('anubis_ruta_') ||
+                k.startsWith('anubis_periodicos_v1_')
+            ) {
+                sessionStorage.removeItem(k);
+            }
+        });
+    } catch { /* ignorar */ }
+};
+
 export default function NuevoPrestamo() {
     const { user } = useAuth();
     const navigate = useNavigate();
@@ -34,7 +49,6 @@ export default function NuevoPrestamo() {
     const [clientes, setClientes] = useState([]);
     const [clienteId, setClienteId] = useState(clientePreseleccionado);
 
-    // En renovación solo se precarga el cliente; monto e interés inician vacíos
     const [tipoPrestamo, setTipoPrestamo] = useState(prestamoPrevio?.tipo_prestamo || 'cuota_fija');
     const [montoCapital, setMontoCapital] = useState('');
     const [interes, setInteres] = useState(prestamoPrevio?.tipo_prestamo === 'mensual_interes' ? '0' : '');
@@ -58,57 +72,85 @@ export default function NuevoPrestamo() {
         }
     }, [user]);
 
-    // Cargar cálculo de liquidación del crédito anterior cuando es renovación (sin rellenar monto ni interés)
+    // Cargar cálculo de liquidación tanto para diarios (cuota_fija) como para periódicos (mensual_interes)
     useEffect(() => {
         if (!prestamoARenovar) return;
 
         const cargarDatosRenovacion = async () => {
-            const [{ data: pViejo }, { data: cuotasViejas }] = await Promise.all([
+            const [{ data: pViejo }, { data: cuotasViejas }, { data: movsMensuales }] = await Promise.all([
                 supabase
                     .from('prestamos')
-                    .select('id, cliente_id, monto_capital, interes_total, monto_total, valor_cuota, cobrador, es_capital_ajeno, tipo_prestamo')
+                    .select('id, cliente_id, monto_capital, interes_total, monto_total, saldo_pendiente, valor_cuota, cobrador, es_capital_ajeno, tipo_prestamo, frecuencia')
                     .eq('id', prestamoARenovar)
                     .single(),
                 supabase
                     .from('historial_pagos')
                     .select('id, estado_cobro, monto_recibido')
+                    .eq('prestamo_id', prestamoARenovar),
+                supabase
+                    .from('movimientos_mensuales')
+                    .select('id, tipo, monto')
                     .eq('prestamo_id', prestamoARenovar)
             ]);
 
-            if (pViejo) {
-                if (pViejo.tipo_prestamo !== 'mensual_interes') {
-                    const montoTotalViejo = Number(pViejo.monto_total || 0);
-                    const interesViejo = Number(pViejo.interes_total || 0);
-                    const capitalOriginalViejo = Math.max(0, montoTotalViejo - interesViejo);
-                    const valorCuotaVieja = Number(pViejo.valor_cuota || 0);
+            if (!pViejo) return;
 
-                    const pagadas = (cuotasViejas || []).filter(c => c.estado_cobro === 'pagado');
-                    const pendientes = (cuotasViejas || []).filter(c => c.estado_cobro === 'pendiente' || c.estado_cobro === 'no_pago');
+            if (pViejo.tipo_prestamo === 'mensual_interes') {
+                const capitalOriginalViejo = Number(pViejo.monto_capital || pViejo.monto_total || 0);
+                const abonosCapital = (movsMensuales || [])
+                    .filter(m => m.tipo === 'abono_capital')
+                    .reduce((sum, m) => sum + Number(m.monto || 0), 0);
 
-                    const totalPagadoViejo = pagadas.reduce(
-                        (sum, c) => sum + Number(c.monto_recibido || valorCuotaVieja),
-                        0
-                    );
-                    const saldoDescontado = pendientes.length * valorCuotaVieja;
-                    const gananciaLiberada = Math.max(0, (totalPagadoViejo + saldoDescontado) - capitalOriginalViejo);
+                const interesPagado = (movsMensuales || [])
+                    .filter(m => m.tipo === 'pago_interes')
+                    .reduce((sum, m) => sum + Number(m.monto || 0), 0);
 
-                    setInfoRenovacion({
-                        capitalOriginalViejo,
-                        interesViejo,
-                        montoTotalViejo,
-                        valorCuotaVieja,
-                        cuotasPagadasCount: pagadas.length,
-                        cuotasPendientesCount: pendientes.length,
-                        totalPagadoViejo,
-                        saldoDescontado,
-                        gananciaLiberada
-                    });
-                }
+                const capitalPendiente = pViejo.saldo_pendiente != null
+                    ? Number(pViejo.saldo_pendiente)
+                    : Math.max(0, capitalOriginalViejo - abonosCapital);
 
-                if (pViejo.cliente_id && !clienteId) setClienteId(pViejo.cliente_id);
-                if (pViejo.cobrador) setCobrador(pViejo.cobrador);
-                setEsCapitalAjeno(Boolean(pViejo.es_capital_ajeno));
+                setInfoRenovacion({
+                    esPeriodico: true,
+                    capitalOriginalViejo,
+                    abonosCapital,
+                    interesPagado,
+                    saldoDescontado: capitalPendiente,
+                    gananciaLiberada: interesPagado
+                });
+                setTipoPrestamo('mensual_interes');
+            } else {
+                const montoTotalViejo = Number(pViejo.monto_total || 0);
+                const interesViejo = Number(pViejo.interes_total || 0);
+                const capitalOriginalViejo = Math.max(0, montoTotalViejo - interesViejo);
+                const valorCuotaVieja = Number(pViejo.valor_cuota || 0);
+
+                const pagadas = (cuotasViejas || []).filter(c => c.estado_cobro === 'pagado');
+                const pendientes = (cuotasViejas || []).filter(c => c.estado_cobro === 'pendiente' || c.estado_cobro === 'no_pago');
+
+                const totalPagadoViejo = pagadas.reduce(
+                    (sum, c) => sum + Number(c.monto_recibido || valorCuotaVieja),
+                    0
+                );
+                const saldoDescontado = pendientes.length * valorCuotaVieja;
+                const gananciaLiberada = Math.max(0, (totalPagadoViejo + saldoDescontado) - capitalOriginalViejo);
+
+                setInfoRenovacion({
+                    esPeriodico: false,
+                    capitalOriginalViejo,
+                    interesViejo,
+                    montoTotalViejo,
+                    valorCuotaVieja,
+                    cuotasPagadasCount: pagadas.length,
+                    cuotasPendientesCount: pendientes.length,
+                    totalPagadoViejo,
+                    saldoDescontado,
+                    gananciaLiberada
+                });
             }
+
+            if (pViejo.cliente_id && !clienteId) setClienteId(pViejo.cliente_id);
+            if (pViejo.cobrador) setCobrador(pViejo.cobrador);
+            setEsCapitalAjeno(Boolean(pViejo.es_capital_ajeno));
         };
 
         cargarDatosRenovacion();
@@ -245,15 +287,26 @@ export default function NuevoPrestamo() {
                     fecha: fechaInicio,
                     tipo: 'corte_mes',
                     monto: capital,
-                    notas: `Inicio del préstamo. Vencimiento del primer corte: ${fechaCobroStr}`
+                    notas: prestamoARenovar
+                        ? `Renovación de préstamo. Descontado saldo anterior: $${(infoRenovacion?.saldoDescontado || 0).toFixed(2)}. Primer corte: ${fechaCobroStr}`
+                        : `Inicio del préstamo. Vencimiento del primer corte: ${fechaCobroStr}`
                 }]);
             }
 
             if (pagosGenerados.length > 0) await supabase.from('historial_pagos').insert(pagosGenerados);
 
             if (prestamoARenovar) {
-                await supabase.from('prestamos').update({ saldo_pendiente: 0, estado: 'renovado', fecha_cierre: fechaInicio }).eq('id', prestamoARenovar);
-                const { data: prestamoViejo } = await supabase.from('prestamos').select('valor_cuota, tipo_prestamo').eq('id', prestamoARenovar).single();
+                await supabase
+                    .from('prestamos')
+                    .update({ saldo_pendiente: 0, estado: 'renovado', fecha_cierre: fechaInicio })
+                    .eq('id', prestamoARenovar);
+
+                const { data: prestamoViejo } = await supabase
+                    .from('prestamos')
+                    .select('valor_cuota, tipo_prestamo')
+                    .eq('id', prestamoARenovar)
+                    .single();
+
                 if (prestamoViejo && prestamoViejo.tipo_prestamo !== 'mensual_interes') {
                     await supabase.from('historial_pagos')
                         .update({
@@ -262,7 +315,18 @@ export default function NuevoPrestamo() {
                             fecha_cobro: fechaInicio,
                             fecha_pago_real: fechaInicio
                         })
-                        .eq('prestamo_id', prestamoARenovar).in('estado_cobro', ['pendiente', 'no_pago']);
+                        .eq('prestamo_id', prestamoARenovar)
+                        .in('estado_cobro', ['pendiente', 'no_pago']);
+                } else if (prestamoViejo && prestamoViejo.tipo_prestamo === 'mensual_interes') {
+                    await supabase.from('historial_pagos')
+                        .update({
+                            estado_cobro: 'renovado',
+                            monto_recibido: infoRenovacion?.saldoDescontado || 0,
+                            fecha_cobro: fechaInicio,
+                            fecha_pago_real: fechaInicio
+                        })
+                        .eq('prestamo_id', prestamoARenovar)
+                        .in('estado_cobro', ['pendiente', 'no_pago']);
                 }
 
                 const previos = JSON.parse(localStorage.getItem('anubis_cierres_post_cuadre') || '[]');
@@ -270,6 +334,8 @@ export default function NuevoPrestamo() {
                     localStorage.setItem('anubis_cierres_post_cuadre', JSON.stringify([...previos, prestamoARenovar]));
                 }
             }
+
+            limpiarCachesCuadre();
             navigate('/dashboard');
         } else {
             alert("Error al crear préstamo: " + (errorPrestamo ? errorPrestamo.message : "Error desconocido"));
@@ -314,23 +380,29 @@ export default function NuevoPrestamo() {
                                 Liquidación por Renovación
                             </span>
                             <span className="text-[10px] font-bold text-neutral-400">
-                                {infoRenovacion.cuotasPagadasCount} pagadas / {infoRenovacion.cuotasPendientesCount} pend.
+                                {infoRenovacion.esPeriodico
+                                    ? `Cap. inicial $${infoRenovacion.capitalOriginalViejo.toFixed(2)} • Abonado $${infoRenovacion.abonosCapital.toFixed(2)}`
+                                    : `${infoRenovacion.cuotasPagadasCount} pagadas / ${infoRenovacion.cuotasPendientesCount} pend.`}
                             </span>
                         </div>
                         <div className="grid grid-cols-2 gap-2 text-xs">
                             <div className="bg-neutral-800/80 p-2.5 rounded-xl">
-                                <span className="block text-[9px] uppercase font-bold text-neutral-400">Saldo Descontado</span>
+                                <span className="block text-[9px] uppercase font-bold text-neutral-400">
+                                    {infoRenovacion.esPeriodico ? 'Capital Pendiente Descontado' : 'Saldo Descontado'}
+                                </span>
                                 <span className="font-black text-amber-400 text-sm">-${infoRenovacion.saldoDescontado.toFixed(2)}</span>
                             </div>
                             <div className="bg-emerald-950/80 border border-emerald-700/40 p-2.5 rounded-xl">
-                                <span className="block text-[9px] uppercase font-bold text-emerald-300">Ganancia Liberada</span>
+                                <span className="block text-[9px] uppercase font-bold text-emerald-300">
+                                    {infoRenovacion.esPeriodico ? 'Interés Pagado en Ciclo' : 'Ganancia Liberada'}
+                                </span>
                                 <span className="font-black text-emerald-400 text-sm">+${infoRenovacion.gananciaLiberada.toFixed(2)}</span>
                             </div>
                         </div>
                         {efectivoNetoEntregar !== null && (
                             <div className="bg-amber-500/15 border border-amber-500/30 rounded-xl p-2.5 flex justify-between items-center">
                                 <span className="text-[10px] font-black uppercase tracking-wider text-amber-200">
-                                    Efectivo a Entregar en Mano:
+                                    Efectivo a Entregar en Mano (Sale de Caja):
                                 </span>
                                 <span className={`font-black text-base ${efectivoNetoEntregar >= 0 ? 'text-amber-400' : 'text-red-400'}`}>
                                     ${efectivoNetoEntregar.toFixed(2)}

@@ -4,7 +4,7 @@ import { useAuth } from '../../context/AuthContext';
 import { Link, useNavigate } from 'react-router-dom';
 import CartulinaModal from '../../components/CartulinaModal';
 import LibretaInteresAbiertoModal from '../../components/LibretaInteresAbiertoModal';
-import { formatearFechaLatam } from '../../utils/finanzasCalculos';
+import { formatearFechaLatam } from '../../utils/calculos/finanzasCalculos';
 
 const esFrecuenciaPeriodica = (freq) => {
     if (!freq || typeof freq !== 'string') return false;

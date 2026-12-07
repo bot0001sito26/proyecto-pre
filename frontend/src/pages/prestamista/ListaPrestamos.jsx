@@ -6,11 +6,11 @@ import CartulinaModal from '../../components/CartulinaModal';
 import LibretaInteresAbiertoModal from '../../components/LibretaInteresAbiertoModal';
 import ClienteAcordeon from '../../components/ClienteAcordeon';
 import InyeccionCapitalModal from '../../components/InyeccionCapitalModal';
-import { generarReporteCarteraPDF } from '../../utils/generarReporteCarteraPDF';
-import { generarReporteCajaPDF } from '../../utils/generarReporteCajaPDF';
-import { generarReporteGananciasPDF } from '../../utils/generarReporteGananciasPDF';
-import { formatearFechaLatam } from '../../utils/finanzasCalculos';
-import { calcularResumenCartera, enriquecerPrestamosCartera } from '../../utils/carteraCalculos';
+import { generarReporteCarteraPDF } from '../../utils/pdf/generarReporteCarteraPDF';
+import { generarReporteCajaPDF } from '../../utils/pdf/generarReporteCajaPDF';
+import { generarReporteGananciasPDF } from '../../utils/pdf/generarReporteGananciasPDF';
+import { formatearFechaLatam } from '../../utils/calculos/finanzasCalculos';
+import { calcularResumenCartera, enriquecerPrestamosCartera } from '../../utils/calculos/carteraCalculos';
 
 const ACORDEONES_POR_PAGINA = 15;
 

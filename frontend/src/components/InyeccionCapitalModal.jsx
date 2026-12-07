@@ -1,6 +1,6 @@
 import { useState } from 'react';
 import supabase from '../supabaseClient';
-import { formatearFechaLatam } from '../utils/finanzasCalculos';
+import { formatearFechaLatam } from '../utils/calculos/finanzasCalculos';
 
 export default function InyeccionCapitalModal({ onClose, prestamistaId, inyecciones, onUpdate, hoyStr, mostrarValores }) {
     const [monto, setMonto] = useState('');

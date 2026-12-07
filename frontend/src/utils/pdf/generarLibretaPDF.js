@@ -1,7 +1,7 @@
 import jsPDF from 'jspdf';
 import autoTable from 'jspdf-autotable';
+import { formatearFechaLatam } from '../calculos/finanzasCalculos';
 
-// Función auxiliar para agregar Paginación
 const agregarPaginacion = (doc) => {
     const pageCount = doc.internal.getNumberOfPages();
     for (let i = 1; i <= pageCount; i++) {
@@ -39,12 +39,16 @@ export const generarLibretaPDF = (prestamo, movimientos, calculos) => {
     const isFrecuenciaPorDias = prestamo.frecuencia?.startsWith('dias_');
     const modalidad = isFrecuenciaPorDias ? `Interés (${prestamo.frecuencia.split('_')[1]} Días)` : 'Mensual (Interés)';
 
-    doc.text(`Fecha de Inicio: ${prestamo.fecha_inicio}`, 14, 41);
+    doc.text(`Fecha de Inicio: ${formatearFechaLatam(prestamo.fecha_inicio)}`, 14, 41);
     doc.text(`Modalidad: ${modalidad}`, 14, 47);
 
+    const capitalMostrar = calculos?.capitalActualEnVivo !== undefined
+        ? Number(calculos.capitalActualEnVivo)
+        : parseFloat(prestamo.monto_capital || 0);
+
     doc.setFontSize(11);
-    doc.setTextColor(22, 163, 74); // Verde oscuro para el capital actual
-    doc.text(`Capital Activo (Deuda Neta): $${parseFloat(prestamo.monto_capital).toFixed(2)}`, 14, 54);
+    doc.setTextColor(22, 163, 74);
+    doc.text(`Capital Activo (Deuda Neta): $${capitalMostrar.toFixed(2)}`, 14, 54);
 
     // Separador visual
     doc.setDrawColor(230, 230, 230);
@@ -65,16 +69,14 @@ export const generarLibretaPDF = (prestamo, movimientos, calculos) => {
     // Interés Pendiente
     doc.setFontSize(11);
     if (calculos.pendiente > 0) {
-        doc.setTextColor(220, 38, 38); // Rojo
+        doc.setTextColor(220, 38, 38);
         doc.text(`Interés Pendiente de Pago: $${calculos.pendiente.toFixed(2)}`, 110, 71);
     } else {
-        doc.setTextColor(22, 163, 74); // Verde
+        doc.setTextColor(22, 163, 74);
         doc.text(`Interés Pendiente de Pago: $0.00`, 110, 71);
     }
 
-    // ---------------------------------------------------------
-    // NUEVA SECCIÓN: CRONOGRAMA DE CORTES (Muestra el capital base)
-    // ---------------------------------------------------------
+    // Cronograma de Cortes
     let currentY = calculos.ajustes !== 0 ? 90 : 85;
 
     doc.setFontSize(10);
@@ -90,7 +92,7 @@ export const generarLibretaPDF = (prestamo, movimientos, calculos) => {
                 cronoRows.push([
                     `Mes ${mes.mesNumero}`,
                     `${c.numeroLocal} (G. ${c.numeroGlobal})`,
-                    c.fecha,
+                    formatearFechaLatam(c.fecha),
                     `$${mes.capitalBase.toFixed(2)}`,
                     `$${c.interesGenerado.toFixed(2)}`,
                     c.estado === 'proximo' ? 'Próximo' : 'Generado'
@@ -104,21 +106,18 @@ export const generarLibretaPDF = (prestamo, movimientos, calculos) => {
         head: [cronoColumns],
         body: cronoRows,
         theme: 'grid',
-        headStyles: { fillColor: [55, 65, 81], textColor: [255, 255, 255], fontStyle: 'bold' }, // Gris oscuro
+        headStyles: { fillColor: [55, 65, 81], textColor: [255, 255, 255], fontStyle: 'bold' },
         styles: { fontSize: 8, cellPadding: 2.5 },
         alternateRowStyles: { fillColor: [249, 250, 251] },
         columnStyles: {
-            3: { fontStyle: 'bold', textColor: [22, 163, 74] }, // Verde para el capital base
-            4: { fontStyle: 'bold', textColor: [217, 119, 6] }  // Ámbar para el interés
+            3: { fontStyle: 'bold', textColor: [22, 163, 74] },
+            4: { fontStyle: 'bold', textColor: [217, 119, 6] }
         }
     });
 
-    // Actualizamos la posición Y basándonos en dónde terminó la tabla anterior
     currentY = doc.lastAutoTable.finalY + 12;
 
-    // ---------------------------------------------------------
-    // TABLA DE MOVIMIENTOS
-    // ---------------------------------------------------------
+    // Tabla de Movimientos
     doc.setFontSize(10);
     doc.setTextColor(50, 50, 50);
     doc.text("Historial de Movimientos (Pagos y Abonos):", 14, currentY);
@@ -138,7 +137,7 @@ export const generarLibretaPDF = (prestamo, movimientos, calculos) => {
 
     movimientos.forEach((m) => {
         tableRows.push([
-            m.fecha,
+            formatearFechaLatam(m.fecha),
             formatTipo(m.tipo),
             `$${parseFloat(m.monto).toFixed(2)}`,
             m.notas || 'Sin notas'
@@ -158,8 +157,8 @@ export const generarLibretaPDF = (prestamo, movimientos, calculos) => {
         styles: { fontSize: 8, cellPadding: 3 },
         alternateRowStyles: { fillColor: [250, 250, 250] },
         columnStyles: {
-            0: { cellWidth: 22 },
-            1: { cellWidth: 32 },
+            0: { cellWidth: 24 },
+            1: { cellWidth: 34 },
             2: { cellWidth: 22, fontStyle: 'bold' },
             3: { cellWidth: 'auto' }
         },

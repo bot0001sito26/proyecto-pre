@@ -1,8 +1,8 @@
 import { useState, useEffect, useMemo } from 'react';
 import supabase from '../supabaseClient';
 import ConfirmModal from './ConfirmModal';
-import { generarCartulinaPDF } from '../utils/generarCartulinaPDF';
-import { calcularEstadoCapitalCuotaFija } from '../utils/finanzasCalculos';
+import { generarCartulinaPDF } from '../utils/pdf/generarCartulinaPDF';
+import { calcularEstadoCapitalCuotaFija } from '../utils/calculos/finanzasCalculos';
 
 const registrarCierrePostCuadre = (prestamoId) => {
     if (!prestamoId) return;
