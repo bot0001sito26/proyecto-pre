@@ -8,37 +8,16 @@ export const esPrestamoDiario = (prestamo) => {
     return false;
 };
 
-const convertirTimestampAFechaEcuador = (timestamp) => {
-    if (!timestamp) return null;
-    const str = String(timestamp).trim();
-    if (/^\d{4}-\d{2}-\d{2}$/.test(str)) return str;
-
-    const tieneZona = /(Z|[+-]\d{2}:?\d{2})$/i.test(str);
-    if (!tieneZona) {
-        return normalizarFechaISO(str);
-    }
-
-    const fechaObj = new Date(str);
-    if (Number.isNaN(fechaObj.getTime())) {
-        return normalizarFechaISO(str);
-    }
-
-    return new Intl.DateTimeFormat('en-CA', {
-        timeZone: 'America/Guayaquil',
-        year: 'numeric',
-        month: '2-digit',
-        day: '2-digit'
-    }).format(fechaObj);
+const formatearCortoLatam = (isoStr) => {
+    if (!isoStr || !/^\d{4}-\d{2}-\d{2}$/.test(isoStr)) return isoStr || '';
+    const [a, m, d] = isoStr.split('-');
+    return `${d}/${m}/${a}`;
 };
 
 const obtenerFechaDesembolsoPrestamo = (prestamo) => {
+    const fechaDesembolso = normalizarFechaISO(prestamo?.fecha_desembolso);
     const fechaInicio = normalizarFechaISO(prestamo?.fecha_inicio);
-    const fechaRegistro = convertirTimestampAFechaEcuador(prestamo?.fecha_registro);
-
-    if (fechaInicio && fechaRegistro) {
-        return fechaInicio > fechaRegistro ? fechaRegistro : fechaInicio;
-    }
-    return fechaInicio || fechaRegistro || null;
+    return fechaDesembolso || fechaInicio || null;
 };
 
 const desglosarCuotaFijaCapitalPrimero = (prestamo, listaPagos = [], fechaRenovacionReal = null) => {
@@ -105,7 +84,7 @@ export async function obtenerCuadreConsolidadoPorFecha(prestamistaId, fechaSelec
                 .from('prestamos')
                 .select(`
                     id, monto_capital, monto_total, interes_total, valor_cuota,
-                    frecuencia, tipo_prestamo, estado, fecha_inicio, fecha_cierre, fecha_registro,
+                    frecuencia, tipo_prestamo, estado, fecha_inicio, fecha_desembolso, fecha_cierre, fecha_registro,
                     cobrador, es_capital_ajeno,
                     clientes ( id, nombre )
                 `)
@@ -293,7 +272,6 @@ export async function obtenerCuadreConsolidadoPorFecha(prestamistaId, fechaSelec
 
     // 2. Periódicos de interés abierto (movimientos_mensuales)
     movimientosDia.forEach(mov => {
-        // Ignoramos liquidaciones virtuales de renovación antiguas para no duplicar efectivo en cobros
         if ((mov.notas || '').toLowerCase().includes('liquidación de capital por renovación')) return;
 
         const monto = Number(Number(mov.monto || 0).toFixed(2));
@@ -376,11 +354,12 @@ export async function obtenerCuadreConsolidadoPorFecha(prestamistaId, fechaSelec
         }
     });
 
-    // 3. Salidas de Caja: préstamos entregados en fechaSeleccionada
+    // 3. Salidas de Caja: préstamos entregados en fechaSeleccionada (usa fecha_desembolso || fecha_inicio)
     const descuentoPendienteCliente = { ...descuentoRenovacionPorCliente };
 
     prestamos.forEach(p => {
-        if (obtenerFechaDesembolsoPrestamo(p) !== fechaSeleccionada) return;
+        const fechaDesembolso = obtenerFechaDesembolsoPrestamo(p);
+        if (fechaDesembolso !== fechaSeleccionada) return;
 
         const capitalNominal = Number(obtenerCapitalOriginal(p).toFixed(2));
         if (capitalNominal <= 0) return;
@@ -398,15 +377,23 @@ export async function obtenerCuadreConsolidadoPorFecha(prestamistaId, fechaSelec
         const efectivoEntregado = Number(Math.max(0, capitalNominal - descuentoAplicado).toFixed(2));
         const esAjeno = Boolean(p.es_capital_ajeno);
         const diario = esPrestamoDiario(p);
+        const fechaInicioISO = normalizarFechaISO(p.fecha_inicio);
+        const tieneInicioDiferente = fechaInicioISO && fechaInicioISO !== fechaDesembolso;
+
+        let subtipoSalida = descuentoAplicado > 0
+            ? `Préstamo renovado ($${capitalNominal.toFixed(2)} - $${descuentoAplicado.toFixed(2)} pend.)`
+            : 'Préstamo entregado';
+
+        if (tieneInicioDiferente) {
+            subtipoSalida += ` • Inicio contrato: ${formatearCortoLatam(fechaInicioISO)}`;
+        }
 
         movimientos.push({
             id: `salida_${p.id}`,
             prestamoId: p.id,
             clienteNombre: p.clientes?.nombre || 'Cliente',
             categoria: diario ? 'diario' : 'periodico',
-            subtipo: descuentoAplicado > 0
-                ? `Préstamo renovado ($${capitalNominal.toFixed(2)} - $${descuentoAplicado.toFixed(2)} pend.)`
-                : 'Préstamo entregado',
+            subtipo: subtipoSalida,
             esRenovacion: false,
             esSalida: true,
             cobrador: p.cobrador || 'principal',

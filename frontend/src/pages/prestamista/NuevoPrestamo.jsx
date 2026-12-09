@@ -63,6 +63,8 @@ export default function NuevoPrestamo() {
 
     const hoyEstandar = new Date(new Date().getTime() - new Date().getTimezoneOffset() * 60000).toISOString().split('T')[0];
     const [fechaInicio, setFechaInicio] = useState(hoyEstandar);
+    const [fechaDesembolso, setFechaDesembolso] = useState(hoyEstandar);
+    const [desembolsoEditadoManual, setDesembolsoEditadoManual] = useState(false);
     const [guardando, setGuardando] = useState(false);
 
     useEffect(() => {
@@ -174,6 +176,14 @@ export default function NuevoPrestamo() {
         }
     };
 
+    const handleCambiarFechaInicio = (nuevaFecha) => {
+        setFechaInicio(nuevaFecha);
+        // Si el usuario elige una fecha pasada (retroactiva), mantenemos la salida de caja en hoy salvo que la haya editado manualmente
+        if (!desembolsoEditadoManual && nuevaFecha >= hoyEstandar) {
+            setFechaDesembolso(nuevaFecha);
+        }
+    };
+
     const sumarDias = (fechaBaseStr, dias) => {
         const [a, m, d] = fechaBaseStr.split('-').map(Number);
         const fecha = new Date(Date.UTC(a, m - 1, d));
@@ -230,6 +240,8 @@ export default function NuevoPrestamo() {
             }
         }
 
+        const fechaSalidaCaja = fechaDesembolso || fechaInicio;
+
         const { data: prestamo, error: errorPrestamo } = await supabase
             .from('prestamos')
             .insert([{
@@ -242,6 +254,7 @@ export default function NuevoPrestamo() {
                 frecuencia: frecAGuardar,
                 valor_cuota: valorCuota,
                 fecha_inicio: fechaInicio,
+                fecha_desembolso: fechaSalidaCaja,
                 cobrador,
                 tipo_prestamo: tipoPrestamo,
                 es_capital_ajeno: esCapitalAjeno
@@ -298,7 +311,7 @@ export default function NuevoPrestamo() {
             if (prestamoARenovar) {
                 await supabase
                     .from('prestamos')
-                    .update({ saldo_pendiente: 0, estado: 'renovado', fecha_cierre: fechaInicio })
+                    .update({ saldo_pendiente: 0, estado: 'renovado', fecha_cierre: fechaSalidaCaja })
                     .eq('id', prestamoARenovar);
 
                 const { data: prestamoViejo } = await supabase
@@ -312,8 +325,8 @@ export default function NuevoPrestamo() {
                         .update({
                             estado_cobro: 'renovado',
                             monto_recibido: prestamoViejo.valor_cuota,
-                            fecha_cobro: fechaInicio,
-                            fecha_pago_real: fechaInicio
+                            fecha_cobro: fechaSalidaCaja,
+                            fecha_pago_real: fechaSalidaCaja
                         })
                         .eq('prestamo_id', prestamoARenovar)
                         .in('estado_cobro', ['pendiente', 'no_pago']);
@@ -322,8 +335,8 @@ export default function NuevoPrestamo() {
                         .update({
                             estado_cobro: 'renovado',
                             monto_recibido: infoRenovacion?.saldoDescontado || 0,
-                            fecha_cobro: fechaInicio,
-                            fecha_pago_real: fechaInicio
+                            fecha_cobro: fechaSalidaCaja,
+                            fecha_pago_real: fechaSalidaCaja
                         })
                         .eq('prestamo_id', prestamoARenovar)
                         .in('estado_cobro', ['pendiente', 'no_pago']);
@@ -432,9 +445,34 @@ export default function NuevoPrestamo() {
                             </div>
                         </div>
 
-                        <div>
-                            <label className="block text-[10px] font-black uppercase tracking-widest text-gray-500 mb-1">Fecha de Inicio</label>
-                            <input type="date" value={fechaInicio} onChange={(e) => setFechaInicio(e.target.value)} required className="w-full border border-gray-200 rounded-xl p-3 bg-gray-50 outline-none focus:border-amber-500 font-bold text-gray-800 transition" />
+                        <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                            <div>
+                                <label className="block text-[10px] font-black uppercase tracking-widest text-gray-500 mb-1">
+                                    Fecha de Inicio (Contrato)
+                                </label>
+                                <input
+                                    type="date"
+                                    value={fechaInicio}
+                                    onChange={(e) => handleCambiarFechaInicio(e.target.value)}
+                                    required
+                                    className="w-full border border-gray-200 rounded-xl p-3 bg-gray-50 outline-none focus:border-amber-500 font-bold text-gray-800 transition"
+                                />
+                            </div>
+                            <div>
+                                <label className="block text-[10px] font-black uppercase tracking-widest text-rose-700 mb-1">
+                                    Salida de Caja (Entrega)
+                                </label>
+                                <input
+                                    type="date"
+                                    value={fechaDesembolso}
+                                    onChange={(e) => {
+                                        setFechaDesembolso(e.target.value);
+                                        setDesembolsoEditadoManual(true);
+                                    }}
+                                    required
+                                    className="w-full border border-rose-200 rounded-xl p-3 bg-rose-50/40 outline-none focus:border-rose-500 font-bold text-gray-800 transition"
+                                />
+                            </div>
                         </div>
 
                         <div>
