@@ -21,6 +21,9 @@ export function generarCuadreDiarioPDF({
     categoriaFiltro = 'todos',
     cobradorFiltro = 'todos',
     resumen,
+    desgloseGananciaCobros,
+    gananciaTotalEnCaja,
+    flujoNetoRealCaja,
     cobrosDelDia = [],
     salidasDelDia = [],
     renovacionesDelDia = []
@@ -30,11 +33,30 @@ export function generarCuadreDiarioPDF({
     const pageHeight = doc.internal.pageSize.getHeight();
     const marginX = 14;
 
+    const gananciaCobrosDiarios = desgloseGananciaCobros?.diarios ?? Number(
+        cobrosDelDia
+            .filter(m => m.categoria === 'diario')
+            .reduce((s, m) => s + Number(m.gananciaCobros || 0), 0)
+            .toFixed(2)
+    );
+    const gananciaCobrosPeriodicos = desgloseGananciaCobros?.periodicos ?? Number(
+        cobrosDelDia
+            .filter(m => m.categoria === 'periodico')
+            .reduce((s, m) => s + Number(m.gananciaCobros || 0), 0)
+            .toFixed(2)
+    );
+    const totalGananciaEnCaja = gananciaTotalEnCaja ?? Number(
+        (gananciaCobrosDiarios + Number(resumen.gananciaRenovacion || 0)).toFixed(2)
+    );
+    const flujoNeto = flujoNetoRealCaja ?? Number(
+        (Number(resumen.caja || 0) - Number(resumen.salidaCaja || 0) - Number(resumen.gananciaRenovacion || 0)).toFixed(2)
+    );
+
     // 1. Encabezado Anubis
-    doc.setFillColor(23, 23, 23); // neutral-900
+    doc.setFillColor(23, 23, 23);
     doc.rect(0, 0, pageWidth, 28, 'F');
 
-    doc.setFillColor(245, 158, 11); // amber-500
+    doc.setFillColor(245, 158, 11);
     doc.rect(0, 28, pageWidth, 1.5, 'F');
 
     doc.setTextColor(245, 158, 11);
@@ -76,6 +98,14 @@ export function generarCuadreDiarioPDF({
     doc.text('RESUMEN FINANCIERO DEL DÍA', marginX, cursorY);
     cursorY += 3;
 
+    const detalleGananciaCobros = resumen.gananciaCobros === 0
+        ? 'Sin ganancia en cobros'
+        : categoriaFiltro === 'todos'
+            ? `Diarios (en caja): ${money(gananciaCobrosDiarios)}  |  Periódicos (directo): ${money(gananciaCobrosPeriodicos)}`
+            : categoriaFiltro === 'diario'
+                ? 'Ganancia incluida en caja física'
+                : 'Cobro directo de interés (no pasa por caja)';
+
     const filasResumen = [
         [
             'Total Recaudado en Efectivo',
@@ -83,14 +113,14 @@ export function generarCuadreDiarioPDF({
             money(resumen.cobrado)
         ],
         [
-            'Meter a Caja (Capital recuperado)',
+            '1. Meter a Caja (Capital recuperado)',
             resumen.ajeno > 0
                 ? `Propio: ${money(resumen.cajaPropia)}  |  Ajeno: ${money(resumen.ajeno)}`
                 : 'Capital recuperado en efectivo',
             money(resumen.caja)
         ],
         [
-            'Salió de Caja (Préstamos entregados)',
+            '2. Salió de Caja (Préstamos entregados)',
             resumen.cantidadSalidas === 0
                 ? 'Sin préstamos entregados'
                 : resumen.salidaAjena > 0
@@ -99,29 +129,27 @@ export function generarCuadreDiarioPDF({
             `-${money(resumen.salidaCaja)}`
         ],
         [
-            'Flujo Neto de Caja (Entró - Salió)',
-            'Variación neta del efectivo en caja hoy',
-            `${resumen.balanceCaja >= 0 ? '+' : '-'}${money(Math.abs(resumen.balanceCaja))}`
-        ],
-        [
             'Ganancia por Cobros',
-            'Intereses / excedentes cobrados en ruta',
+            detalleGananciaCobros,
             `+${money(resumen.gananciaCobros)}`
         ]
     ];
 
     if (resumen.gananciaRenovacion > 0) {
         filasResumen.push([
-            'Sacar de Caja (Renovaciones)',
-            `${resumen.cantidadRenovaciones} ${resumen.cantidadRenovaciones === 1 ? 'renovación liquidada' : 'renovaciones liquidadas'}`,
-            `+${money(resumen.gananciaRenovacion)}`
-        ]);
-        filasResumen.push([
-            'Ganancia Total Realizada del Día',
-            'Ganancia cobros + ganancia liberada por renovaciones',
-            `+${money(resumen.gananciaTotal)}`
+            '3. Sacar de Caja (Renovaciones)',
+            `${resumen.cantidadRenovaciones} ${resumen.cantidadRenovaciones === 1 ? 'renovación' : 'renovaciones'} • Ganancia diarios del día: +${money(totalGananciaEnCaja)}`,
+            `-${money(resumen.gananciaRenovacion)}`
         ]);
     }
+
+    filasResumen.push([
+        resumen.gananciaRenovacion > 0
+            ? 'Flujo Neto de Caja (Entró - Salió - Retiro Renov.)'
+            : 'Flujo Neto de Caja (Entró - Salió)',
+        'Variación neta real del efectivo en caja hoy',
+        `${flujoNeto >= 0 ? '+' : '-'}${money(Math.abs(flujoNeto))}`
+    ]);
 
     autoTable(doc, {
         startY: cursorY,
@@ -141,25 +169,30 @@ export function generarCuadreDiarioPDF({
             cellPadding: 2.6
         },
         columnStyles: {
-            0: { fontStyle: 'bold', cellWidth: 64 },
+            0: { fontStyle: 'bold', cellWidth: 68 },
             1: { cellWidth: 'auto', textColor: [82, 82, 82] },
             2: { halign: 'right', fontStyle: 'bold', cellWidth: 32 }
         },
         didParseCell: (data) => {
             if (data.section !== 'body') return;
             const label = String(data.row.raw?.[0] || '');
-            if (label.startsWith('Meter a Caja')) {
+            if (label.startsWith('1. Meter a Caja')) {
                 data.cell.styles.fillColor = [239, 246, 255];
                 if (data.column.index === 2) data.cell.styles.textColor = [30, 58, 138];
-            } else if (label.startsWith('Salió de Caja')) {
+            } else if (label.startsWith('2. Salió de Caja')) {
                 data.cell.styles.fillColor = [255, 241, 242];
                 if (data.column.index === 2) data.cell.styles.textColor = [190, 18, 60];
             } else if (label.startsWith('Ganancia')) {
                 data.cell.styles.fillColor = [236, 253, 245];
                 if (data.column.index === 2) data.cell.styles.textColor = [4, 120, 87];
-            } else if (label.startsWith('Sacar de Caja')) {
+            } else if (label.startsWith('3. Sacar de Caja')) {
                 data.cell.styles.fillColor = [255, 251, 235];
                 if (data.column.index === 2) data.cell.styles.textColor = [146, 64, 14];
+            } else if (label.startsWith('Flujo Neto')) {
+                data.cell.styles.fillColor = [243, 244, 246];
+                if (data.column.index === 2) {
+                    data.cell.styles.textColor = flujoNeto >= 0 ? [30, 58, 138] : [190, 18, 60];
+                }
             }
         }
     });
@@ -173,7 +206,6 @@ export function generarCuadreDiarioPDF({
 
         verificarSaltoPagina(34);
 
-        // Banner separador de Cartera
         doc.setFillColor(...colorBanner);
         doc.roundedRect(marginX, cursorY, pageWidth - marginX * 2, 7.5, 1.5, 1.5, 'F');
         doc.setTextColor(255, 255, 255);
@@ -197,7 +229,7 @@ export function generarCuadreDiarioPDF({
             doc.setFont('helvetica', 'bold');
             doc.setFontSize(9);
             doc.setTextColor(23, 23, 23);
-            doc.text(`Cobros (${cobros.length})`, marginX, cursorY);
+            doc.text(`1. Cobros (${cobros.length})`, marginX, cursorY);
             cursorY += 2.5;
 
             const totCobrado = cobros.reduce((s, m) => s + Number(m.cobrado || 0), 0);
@@ -270,7 +302,7 @@ export function generarCuadreDiarioPDF({
             doc.setFont('helvetica', 'bold');
             doc.setFontSize(9);
             doc.setTextColor(159, 18, 57);
-            doc.text(`Salidas de Caja — Entregados (${salidas.length})`, marginX, cursorY);
+            doc.text(`2. Salidas de Caja — Entregados (${salidas.length})`, marginX, cursorY);
             cursorY += 2.5;
 
             const totSalida = salidas.reduce((s, m) => s + Number(m.salidaCaja || 0), 0);
@@ -335,7 +367,7 @@ export function generarCuadreDiarioPDF({
             doc.setFont('helvetica', 'bold');
             doc.setFontSize(9);
             doc.setTextColor(146, 64, 14);
-            doc.text(`Renovaciones (${renovaciones.length})`, marginX, cursorY);
+            doc.text(`3. Renovaciones (${renovaciones.length})`, marginX, cursorY);
             cursorY += 2.5;
 
             const totGananciaRenov = renovaciones.reduce((s, m) => s + Number(m.gananciaRenovacion || 0), 0);
@@ -403,7 +435,7 @@ export function generarCuadreDiarioPDF({
     if (categoriaFiltro === 'todos' || categoriaFiltro === 'diario') {
         renderizarBloqueCartera({
             tituloBloque: 'DETALLE — CARTERA DIARIA',
-            colorBanner: [217, 119, 6], // amber-600
+            colorBanner: [217, 119, 6],
             cobros: cobrosDelDia.filter(m => m.categoria === 'diario'),
             salidas: salidasDelDia.filter(m => m.categoria === 'diario'),
             renovaciones: renovacionesDelDia.filter(m => m.categoria === 'diario')
@@ -413,7 +445,7 @@ export function generarCuadreDiarioPDF({
     if (categoriaFiltro === 'todos' || categoriaFiltro === 'periodico') {
         renderizarBloqueCartera({
             tituloBloque: 'DETALLE — CARTERA PERIÓDICA',
-            colorBanner: [23, 23, 23], // neutral-900
+            colorBanner: [23, 23, 23],
             cobros: cobrosDelDia.filter(m => m.categoria === 'periodico'),
             salidas: salidasDelDia.filter(m => m.categoria === 'periodico'),
             renovaciones: renovacionesDelDia.filter(m => m.categoria === 'periodico')
