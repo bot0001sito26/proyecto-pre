@@ -24,6 +24,9 @@ export function generarCuadreDiarioPDF({
     desgloseGananciaCobros,
     gananciaTotalEnCaja,
     flujoNetoRealCaja,
+    cajaInicialDia = null,
+    cajaFinalDia = null,
+    inyeccionesDia = 0,
     cobrosDelDia = [],
     salidasDelDia = [],
     renovacionesDelDia = []
@@ -143,6 +146,14 @@ export function generarCuadreDiarioPDF({
         ]);
     }
 
+    if (inyeccionesDia > 0 && categoriaFiltro === 'todos' && cobradorFiltro === 'todos') {
+        filasResumen.push([
+            'Inyecciones de Capital Hoy',
+            'Aporte directo registrado a caja',
+            `+${money(inyeccionesDia)}`
+        ]);
+    }
+
     filasResumen.push([
         resumen.gananciaRenovacion > 0
             ? 'Flujo Neto de Caja (Entró - Salió - Retiro Renov.)'
@@ -150,6 +161,19 @@ export function generarCuadreDiarioPDF({
         'Variación neta real del efectivo en caja hoy',
         `${flujoNeto >= 0 ? '+' : '-'}${money(Math.abs(flujoNeto))}`
     ]);
+
+    if (cajaInicialDia !== null && cajaFinalDia !== null) {
+        filasResumen.unshift([
+            'Caja Inicial del Día',
+            'Saldo disponible al abrir la jornada',
+            money(cajaInicialDia)
+        ]);
+        filasResumen.push([
+            'Caja Final del Día',
+            'Saldo disponible al cierre de la jornada',
+            money(cajaFinalDia)
+        ]);
+    }
 
     autoTable(doc, {
         startY: cursorY,
@@ -176,7 +200,13 @@ export function generarCuadreDiarioPDF({
         didParseCell: (data) => {
             if (data.section !== 'body') return;
             const label = String(data.row.raw?.[0] || '');
-            if (label.startsWith('1. Meter a Caja')) {
+            if (label.startsWith('Caja Inicial') || label.startsWith('Caja Final')) {
+                data.cell.styles.fillColor = [23, 23, 23];
+                data.cell.styles.textColor = label.startsWith('Caja Final')
+                    ? [245, 158, 11]
+                    : [255, 255, 255];
+                data.cell.styles.fontStyle = 'bold';
+            } else if (label.startsWith('1. Meter a Caja')) {
                 data.cell.styles.fillColor = [239, 246, 255];
                 if (data.column.index === 2) data.cell.styles.textColor = [30, 58, 138];
             } else if (label.startsWith('2. Salió de Caja')) {
@@ -188,6 +218,9 @@ export function generarCuadreDiarioPDF({
             } else if (label.startsWith('3. Sacar de Caja')) {
                 data.cell.styles.fillColor = [255, 251, 235];
                 if (data.column.index === 2) data.cell.styles.textColor = [146, 64, 14];
+            } else if (label.startsWith('Inyecciones')) {
+                data.cell.styles.fillColor = [238, 242, 255];
+                if (data.column.index === 2) data.cell.styles.textColor = [49, 46, 129];
             } else if (label.startsWith('Flujo Neto')) {
                 data.cell.styles.fillColor = [243, 244, 246];
                 if (data.column.index === 2) {

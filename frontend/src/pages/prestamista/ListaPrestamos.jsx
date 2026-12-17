@@ -1,4 +1,4 @@
-import { useState, useEffect, useMemo } from 'react';
+import { useState, useEffect, useMemo, useCallback } from 'react';
 import supabase from '../../supabaseClient';
 import { useAuth } from '../../context/AuthContext';
 import { Link, useNavigate, useLocation } from 'react-router-dom';
@@ -10,9 +10,16 @@ import { generarReporteCarteraPDF } from '../../utils/pdf/generarReporteCarteraP
 import { generarReporteCajaPDF } from '../../utils/pdf/generarReporteCajaPDF';
 import { generarReporteGananciasPDF } from '../../utils/pdf/generarReporteGananciasPDF';
 import { formatearFechaLatam } from '../../utils/calculos/finanzasCalculos';
-import { calcularResumenCartera, enriquecerPrestamosCartera } from '../../utils/calculos/carteraCalculos';
+import { enriquecerPrestamosCartera } from '../../utils/calculos/carteraCalculos';
 
 const ACORDEONES_POR_PAGINA = 15;
+
+const RESUMEN_VACIO = {
+    capitalTotalActivoPropio: 0,
+    cajaDisponible: 0,
+    totalInyectado: 0,
+    gananciaRango: 0
+};
 
 async function fetchAllRows(buildQuery) {
     const pageSize = 1000;
@@ -50,6 +57,14 @@ export default function ListaPrestamos() {
     const [modalInyeccionOpen, setModalInyeccionOpen] = useState(false);
     const [mostrarInyecciones, setMostrarInyecciones] = useState(false);
 
+    const [resumenServidor, setResumenServidor] = useState(() => {
+        try {
+            return JSON.parse(sessionStorage.getItem('anubis_resumen_cartera_v1')) || null;
+        } catch {
+            return null;
+        }
+    });
+
     const [prestamos, setPrestamos] = useState(() => {
         try { return JSON.parse(sessionStorage.getItem('anubis_prestamos_v9')) || []; } catch { return []; }
     });
@@ -66,6 +81,33 @@ export default function ListaPrestamos() {
     const [cargando, setCargando] = useState(() => prestamos.length === 0);
     const [prestamoSeleccionado, setPrestamoSeleccionado] = useState(null);
 
+    const fetchResumenCartera = useCallback(async (desde = fechaDesde, hasta = fechaHasta) => {
+        if (!user?.id) return;
+
+        let cierresManualesHoy = [];
+        try {
+            cierresManualesHoy = JSON.parse(localStorage.getItem('anubis_cierres_post_cuadre') || '[]');
+        } catch {
+            cierresManualesHoy = [];
+        }
+
+        const { data, error } = await supabase.rpc('obtener_resumen_cartera', {
+            p_prestamista_id: user.id,
+            p_fecha_desde: desde,
+            p_fecha_hasta: hasta,
+            p_cierres_manuales: cierresManualesHoy
+        });
+
+        if (!error && data) {
+            setResumenServidor(data);
+            try {
+                sessionStorage.setItem('anubis_resumen_cartera_v1', JSON.stringify(data));
+            } catch {
+                // Ignorar si sessionStorage está lleno
+            }
+        }
+    }, [user?.id, fechaDesde, fechaHasta]);
+
     useEffect(() => {
         if (!cargando && location.state?.abrirPrestamoId && prestamos.length > 0) {
             const prestamoParaAbrir = prestamos.find(p => p.id === location.state.abrirPrestamoId);
@@ -81,8 +123,12 @@ export default function ListaPrestamos() {
     }, [busqueda, fechaDesde, fechaHasta]);
 
     useEffect(() => {
+        if (user?.id) fetchResumenCartera(fechaDesde, fechaHasta);
+    }, [user?.id, fechaDesde, fechaHasta, fetchResumenCartera]);
+
+    useEffect(() => {
         if (user?.id) fetchDatosDashboard();
-    }, [user]);
+    }, [user?.id]);
 
     const fetchDatosDashboard = async () => {
         if (prestamos.length === 0) setCargando(true);
@@ -125,7 +171,8 @@ export default function ListaPrestamos() {
                     .select('id, monto, fecha, nota, created_at')
                     .eq('prestamista_id', user.id)
                     .order('created_at', { ascending: false })
-            )
+            ),
+            fetchResumenCartera(fechaDesde, fechaHasta)
         ]);
 
         setPrestamos(dataPrestamos);
@@ -162,24 +209,7 @@ export default function ListaPrestamos() {
         [prestamosEnriquecidos]
     );
 
-    const resumenFinanciero = useMemo(() => {
-        let cierresManualesHoy = [];
-        try {
-            cierresManualesHoy = JSON.parse(localStorage.getItem('anubis_cierres_post_cuadre') || '[]');
-        } catch {
-            cierresManualesHoy = [];
-        }
-
-        return calcularResumenCartera({
-            prestamos,
-            pagosPorPrestamo,
-            movimientosLibreta,
-            inyeccionesCapital,
-            cierresManualesHoy,
-            fechaDesde,
-            fechaHasta
-        });
-    }, [prestamos, pagosPorPrestamo, movimientosLibreta, inyeccionesCapital, fechaDesde, fechaHasta]);
+    const resumenFinanciero = resumenServidor || RESUMEN_VACIO;
 
     const clientesAgrupados = useMemo(() => {
         const mapa = {};
@@ -290,7 +320,7 @@ export default function ListaPrestamos() {
                         <div className="bg-gray-50 p-4 rounded-xl border border-gray-200 transition-all">
                             <p className="text-[9px] font-black text-gray-500 uppercase tracking-widest mb-1">Capital Total Activo</p>
                             <p className={`text-xl font-black ${mostrarValores ? 'text-neutral-800' : 'text-gray-400'}`}>
-                                {mostrarValores ? `$${resumenFinanciero.capitalTotalActivoPropio.toFixed(2)}` : '$ ***.**'}
+                                {mostrarValores ? `$${Number(resumenFinanciero.capitalTotalActivoPropio || 0).toFixed(2)}` : '$ ***.**'}
                             </p>
                             <span className="block text-[9px] font-bold text-gray-400 mt-1">Por recuperar</span>
                         </div>
@@ -301,7 +331,7 @@ export default function ListaPrestamos() {
                                 <button type="button" onClick={() => setModalInyeccionOpen(true)} className="bg-blue-600 hover:bg-blue-700 text-white text-[9px] font-black px-1.5 py-0.5 rounded transition" title="Inyectar capital">+</button>
                             </div>
                             <p className={`text-xl font-black ${mostrarValores ? 'text-blue-900' : 'text-blue-300'}`}>
-                                {mostrarValores ? `$${resumenFinanciero.cajaDisponible.toFixed(2)}` : '$ ***.**'}
+                                {mostrarValores ? `$${Number(resumenFinanciero.cajaDisponible || 0).toFixed(2)}` : '$ ***.**'}
                             </p>
                             <span className="block text-[9px] font-bold text-blue-600 mt-1">Capital recuperado</span>
                         </div>
@@ -309,7 +339,7 @@ export default function ListaPrestamos() {
                         <div className="bg-amber-50 p-4 rounded-xl border border-amber-200 shadow-sm transition-all">
                             <p className="text-[9px] font-black text-amber-600 uppercase tracking-widest mb-1">Ganancia en Fechas</p>
                             <p className={`text-xl font-black ${mostrarValores ? 'text-amber-600' : 'text-amber-300'}`}>
-                                {mostrarValores ? `$${resumenFinanciero.gananciaRango.toFixed(2)}` : '$ ***.**'}
+                                {mostrarValores ? `$${Number(resumenFinanciero.gananciaRango || 0).toFixed(2)}` : '$ ***.**'}
                             </p>
                             <span className="block text-[9px] font-bold text-amber-600/80 mt-1">
                                 {formatearFechaLatam(fechaDesde)} - {formatearFechaLatam(fechaHasta)}
@@ -335,7 +365,7 @@ export default function ListaPrestamos() {
 
                             <div className="flex items-center gap-2">
                                 <span className={`text-xs font-black ${mostrarValores ? 'text-blue-800' : 'text-gray-400'}`}>
-                                    {mostrarValores ? `$${resumenFinanciero.totalInyectado.toFixed(2)}` : '$ ***.**'}
+                                    {mostrarValores ? `$${Number(resumenFinanciero.totalInyectado || 0).toFixed(2)}` : '$ ***.**'}
                                 </span>
                                 <svg
                                     className={`w-4 h-4 text-gray-400 transition-transform ${mostrarInyecciones ? 'rotate-180' : ''}`}
