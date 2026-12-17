@@ -148,7 +148,7 @@ export function generarCuadreDiarioPDF({
 
     if (inyeccionesDia > 0 && categoriaFiltro === 'todos' && cobradorFiltro === 'todos') {
         filasResumen.push([
-            'Inyecciones de Capital Hoy',
+            'Inyecciones de Capital',
             'Aporte directo registrado a caja',
             `+${money(inyeccionesDia)}`
         ]);
@@ -158,7 +158,7 @@ export function generarCuadreDiarioPDF({
         resumen.gananciaRenovacion > 0
             ? 'Flujo Neto de Caja (Entró - Salió - Retiro Renov.)'
             : 'Flujo Neto de Caja (Entró - Salió)',
-        'Variación neta real del efectivo en caja hoy',
+        'Variación neta real del efectivo en caja',
         `${flujoNeto >= 0 ? '+' : '-'}${money(Math.abs(flujoNeto))}`
     ]);
 

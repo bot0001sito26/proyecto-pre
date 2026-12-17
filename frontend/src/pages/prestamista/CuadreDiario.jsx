@@ -13,6 +13,7 @@ const getFechaLocal = (diasOffset = 0) => {
     return new Date(fecha.getTime() - fecha.getTimezoneOffset() * 60000).toISOString().split('T')[0];
 };
 
+const FECHA_CORTE_HISTORICO = '2026-11-28';
 const LOTE_SCROLL = 20;
 
 export default function CuadreDiario() {
@@ -71,18 +72,17 @@ export default function CuadreDiario() {
                 cierresManualesHoy = [];
             }
 
-            const [data, resIny, resResumen] = await Promise.all([
+            const [data, resIny, resCaja] = await Promise.all([
                 obtenerCuadreConsolidadoPorFecha(user.id, fechaSeleccionada),
                 supabase
                     .from('inyecciones_caja')
                     .select('monto')
                     .eq('prestamista_id', user.id)
                     .eq('fecha', fechaSeleccionada),
-                fechaSeleccionada === hoyStr
-                    ? supabase.rpc('obtener_resumen_cartera', {
+                fechaSeleccionada >= FECHA_CORTE_HISTORICO
+                    ? supabase.rpc('obtener_caja_en_fecha', {
                         p_prestamista_id: user.id,
-                        p_fecha_desde: hoyStr,
-                        p_fecha_hasta: hoyStr,
+                        p_fecha: fechaSeleccionada,
                         p_cierres_manuales: cierresManualesHoy
                     })
                     : Promise.resolve({ data: null })
@@ -97,16 +97,16 @@ export default function CuadreDiario() {
             const sumaIny = (resIny.data || []).reduce((acc, row) => acc + Number(row.monto || 0), 0);
             setInyeccionesDia(Number(sumaIny.toFixed(2)));
 
-            if (resResumen?.data) {
-                setCajaDisponibleActual(Number(resResumen.data.cajaDisponible || 0));
-            } else if (fechaSeleccionada !== hoyStr) {
+            if (resCaja?.data !== null && resCaja?.data !== undefined) {
+                setCajaDisponibleActual(Number(resCaja.data || 0));
+            } else {
                 setCajaDisponibleActual(null);
             }
         };
 
         cargar();
         return () => { activo = false; };
-    }, [user?.id, fechaSeleccionada, cacheKey, hoyStr]);
+    }, [user?.id, fechaSeleccionada, cacheKey]);
 
     useEffect(() => {
         setLimiteCobros(LOTE_SCROLL);
@@ -153,7 +153,7 @@ export default function CuadreDiario() {
     );
 
     const mostrarInyecciones = inyeccionesDia > 0 && categoriaFiltro === 'todos' && cobradorFiltro === 'todos';
-    const mostrarArqueoCaja = categoriaFiltro === 'todos' && cobradorFiltro === 'todos' && fechaSeleccionada === hoyStr && cajaDisponibleActual !== null;
+    const mostrarArqueoCaja = categoriaFiltro === 'todos' && cobradorFiltro === 'todos' && cajaDisponibleActual !== null;
     const variacionTotalCaja = Number((flujoNetoRealCaja + inyeccionesDia).toFixed(2));
     const cajaFinalDia = mostrarArqueoCaja ? cajaDisponibleActual : null;
     const cajaInicialDia = mostrarArqueoCaja ? Number((cajaDisponibleActual - variacionTotalCaja).toFixed(2)) : null;
@@ -253,7 +253,7 @@ export default function CuadreDiario() {
                         </select>
                     </div>
 
-                    {/* Arqueo de Caja (solo Hoy + Todos) */}
+                    {/* Arqueo de Caja (desde 28/11/2026 + Todos) */}
                     {mostrarArqueoCaja && (
                         <div className="grid grid-cols-3 gap-2 bg-neutral-900 text-white rounded-xl p-3 text-center">
                             <div>
