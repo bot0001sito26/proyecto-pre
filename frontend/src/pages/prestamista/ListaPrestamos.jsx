@@ -52,11 +52,12 @@ export default function ListaPrestamos() {
     const [fechaDesde, setFechaDesde] = useState(primerDiaMes);
     const [fechaHasta, setFechaHasta] = useState(hoyStr);
     const [busqueda, setBusqueda] = useState('');
+    const [soloCapitalAjeno, setSoloCapitalAjeno] = useState(false);
     const [pagina, setPagina] = useState(1);
     const [mostrarValores, setMostrarValores] = useState(false);
     const [modalInyeccionOpen, setModalInyeccionOpen] = useState(false);
     const [mostrarInyecciones, setMostrarInyecciones] = useState(false);
-
+    const [mostrarCapitalAjeno, setMostrarCapitalAjeno] = useState(false);
     const [resumenServidor, setResumenServidor] = useState(() => {
         try {
             return JSON.parse(sessionStorage.getItem('anubis_resumen_cartera_v1')) || null;
@@ -120,7 +121,7 @@ export default function ListaPrestamos() {
 
     useEffect(() => {
         setPagina(1);
-    }, [busqueda, fechaDesde, fechaHasta]);
+    }, [busqueda, fechaDesde, fechaHasta, soloCapitalAjeno]);
 
     useEffect(() => {
         if (user?.id) fetchResumenCartera(fechaDesde, fechaHasta);
@@ -209,6 +210,56 @@ export default function ListaPrestamos() {
         [prestamosEnriquecidos]
     );
 
+    const contadoresClientes = useMemo(() => {
+        const clientesTotalesSet = new Set();
+        const clientesActivosSet = new Set();
+
+        prestamosEnriquecidos.forEach(p => {
+            if (!p.clientes?.id) return;
+            clientesTotalesSet.add(p.clientes.id);
+            if (p.estado === 'activo') {
+                clientesActivosSet.add(p.clientes.id);
+            }
+        });
+
+        return {
+            total: clientesTotalesSet.size,
+            activos: clientesActivosSet.size
+        };
+    }, [prestamosEnriquecidos]);
+
+    const resumenCapitalAjeno = useMemo(() => {
+        const activosAjenos = todosLosActivos.filter(p => Boolean(p.es_capital_ajeno));
+
+        const prestamosConCobro = activosAjenos.map(p => {
+            const pagos = pagosPorPrestamo[p.id] || [];
+            const totalCobrado = pagos.reduce(
+                (sum, pago) => sum + Number(pago.monto_recibido || p.valor_cuota || 0),
+                0
+            );
+            return {
+                ...p,
+                totalCobrado: Number(totalCobrado.toFixed(2))
+            };
+        });
+
+        const capitalPorRecuperar = prestamosConCobro.reduce(
+            (sum, p) => sum + Number(p.resumenCartera?.capitalPorRecuperar || 0),
+            0
+        );
+        const totalCobradoAjeno = prestamosConCobro.reduce(
+            (sum, p) => sum + p.totalCobrado,
+            0
+        );
+
+        return {
+            cantidad: prestamosConCobro.length,
+            capitalPorRecuperar: Number(capitalPorRecuperar.toFixed(2)),
+            totalCobradoAjeno: Number(totalCobradoAjeno.toFixed(2)),
+            prestamos: prestamosConCobro
+        };
+    }, [todosLosActivos, pagosPorPrestamo]);
+
     const resumenFinanciero = resumenServidor || RESUMEN_VACIO;
 
     const clientesAgrupados = useMemo(() => {
@@ -219,8 +270,16 @@ export default function ListaPrestamos() {
             if (!mapa[clienteId]) mapa[clienteId] = { ...p.clientes, prestamos: [] };
             mapa[clienteId].prestamos.push(p);
         });
-        return Object.values(mapa).filter(c => c.nombre.toLowerCase().includes(busqueda.toLowerCase()));
-    }, [prestamosEnriquecidos, busqueda]);
+        const termino = busqueda.toLowerCase();
+        return Object.values(mapa).filter(c => {
+            const coincideNombre = c.nombre.toLowerCase().includes(termino);
+            if (!coincideNombre) return false;
+            if (soloCapitalAjeno) {
+                return c.prestamos.some(p => Boolean(p.es_capital_ajeno) && p.estado === 'activo');
+            }
+            return true;
+        });
+    }, [prestamosEnriquecidos, busqueda, soloCapitalAjeno]);
 
     const totalPaginas = Math.ceil(clientesAgrupados.length / ACORDEONES_POR_PAGINA);
     const clientesPaginados = clientesAgrupados.slice((pagina - 1) * ACORDEONES_POR_PAGINA, pagina * ACORDEONES_POR_PAGINA);
@@ -328,12 +387,27 @@ export default function ListaPrestamos() {
                         <div className="bg-blue-50/70 p-4 rounded-xl border border-blue-200 transition-all">
                             <div className="flex items-center justify-center gap-1.5 mb-1">
                                 <p className="text-[9px] font-black text-blue-700 uppercase tracking-widest">Caja Disponible</p>
-                                <button type="button" onClick={() => setModalInyeccionOpen(true)} className="bg-blue-600 hover:bg-blue-700 text-white text-[9px] font-black px-1.5 py-0.5 rounded transition" title="Inyectar capital">+</button>
+                                <button
+                                    type="button"
+                                    onClick={() => setModalInyeccionOpen(true)}
+                                    className="bg-blue-600 hover:bg-blue-700 text-white text-[9px] font-black px-1.5 py-0.5 rounded transition"
+                                    title="Inyectar capital"
+                                >
+                                    +
+                                </button>
                             </div>
                             <p className={`text-xl font-black ${mostrarValores ? 'text-blue-900' : 'text-blue-300'}`}>
-                                {mostrarValores ? `$${Number(resumenFinanciero.cajaDisponible || 0).toFixed(2)}` : '$ ***.**'}
+                                {mostrarValores
+                                    ? `$${(Number(resumenFinanciero.cajaDisponible || 0) + resumenCapitalAjeno.totalCobradoAjeno).toFixed(2)}`
+                                    : '$ ***.**'}
                             </p>
-                            <span className="block text-[9px] font-bold text-blue-600 mt-1">Capital recuperado</span>
+                            <span className="block text-[9px] font-bold text-blue-600 mt-1">
+                                {resumenCapitalAjeno.totalCobradoAjeno > 0
+                                    ? (mostrarValores
+                                        ? `Propio: $${Number(resumenFinanciero.cajaDisponible || 0).toFixed(2)} • Ajeno: $${resumenCapitalAjeno.totalCobradoAjeno.toFixed(2)}`
+                                        : 'Propio + Ajeno')
+                                    : 'Capital recuperado'}
+                            </span>
                         </div>
 
                         <div className="bg-amber-50 p-4 rounded-xl border border-amber-200 shadow-sm transition-all">
@@ -347,7 +421,7 @@ export default function ListaPrestamos() {
                         </div>
                     </div>
 
-                    <div className="mt-3 pt-3 border-t border-gray-100">
+                    <div className="mt-3 pt-3 border-t border-gray-100 space-y-2">
                         <button
                             type="button"
                             onClick={() => setMostrarInyecciones(prev => !prev)}
@@ -379,7 +453,7 @@ export default function ListaPrestamos() {
                         </button>
 
                         {mostrarInyecciones && (
-                            <div className="mt-2 bg-gray-50/70 rounded-xl border border-gray-100 max-h-40 overflow-y-auto divide-y divide-gray-100">
+                            <div className="bg-gray-50/70 rounded-xl border border-gray-100 max-h-40 overflow-y-auto divide-y divide-gray-100">
                                 {inyeccionesCapital.length === 0 ? (
                                     <p className="text-[11px] text-gray-400 text-center py-3 font-medium">
                                         Sin inyecciones registradas.
@@ -403,12 +477,92 @@ export default function ListaPrestamos() {
                                 )}
                             </div>
                         )}
+
+                        {resumenCapitalAjeno.cantidad > 0 && (
+                            <>
+                                <button
+                                    type="button"
+                                    onClick={() => setMostrarCapitalAjeno(prev => !prev)}
+                                    className="w-full flex items-center justify-between px-3 py-2 rounded-xl bg-purple-50/60 hover:bg-purple-50 border border-purple-200/80 transition text-left"
+                                >
+                                    <div className="flex items-center gap-2">
+                                        <span className="w-2 h-2 rounded-full bg-purple-600"></span>
+                                        <span className="text-[10px] font-black text-purple-900 uppercase tracking-widest">
+                                            Capital Ajeno Activo
+                                        </span>
+                                        <span className="bg-purple-100 text-purple-700 text-[9px] font-black px-2 py-0.5 rounded-full">
+                                            {resumenCapitalAjeno.cantidad}
+                                        </span>
+                                    </div>
+
+                                    <div className="flex items-center gap-2">
+                                        <span className={`text-xs font-black ${mostrarValores ? 'text-purple-800' : 'text-purple-300'}`}>
+                                            {mostrarValores ? `$${resumenCapitalAjeno.capitalPorRecuperar.toFixed(2)}` : '$ ***.**'}
+                                        </span>
+                                        <svg
+                                            className={`w-4 h-4 text-purple-400 transition-transform ${mostrarCapitalAjeno ? 'rotate-180' : ''}`}
+                                            fill="none"
+                                            stroke="currentColor"
+                                            viewBox="0 0 24 24"
+                                        >
+                                            <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2.5} d="M19 9l-7 7-7-7" />
+                                        </svg>
+                                    </div>
+                                </button>
+
+                                {mostrarCapitalAjeno && (
+                                    <div className="bg-purple-50/40 rounded-xl border border-purple-100 max-h-40 overflow-y-auto divide-y divide-purple-100">
+                                        {resumenCapitalAjeno.prestamos.map((p) => (
+                                            <div key={p.id} className="flex items-center justify-between px-3 py-2 text-xs gap-2">
+                                                <div className="min-w-0 flex-1">
+                                                    <p className="font-bold text-purple-950 truncate text-[11px]">
+                                                        {p.clientes?.nombre || 'Cliente'}
+                                                    </p>
+                                                    <p className="text-[9px] font-bold text-purple-500">
+                                                        Cobrado en mano: {mostrarValores ? `$${p.totalCobrado.toFixed(2)}` : '$ ***.**'}
+                                                    </p>
+                                                </div>
+                                                <span className={`font-black text-xs shrink-0 ${mostrarValores ? 'text-purple-800' : 'text-purple-300'}`}>
+                                                    {mostrarValores ? `$${Number(p.resumenCartera?.capitalPorRecuperar || 0).toFixed(2)}` : '$ ***.**'}
+                                                </span>
+                                            </div>
+                                        ))}
+                                    </div>
+                                )}
+                            </>
+                        )}
                     </div>
                 </div>
 
-                <div className="mt-6 mb-2 relative">
-                    <svg className="w-5 h-5 absolute left-4 top-1/2 transform -translate-y-1/2 text-gray-400" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M21 21l-6-6m2-5a7 7 0 11-14 0 7 7 0 0114 0z" /></svg>
-                    <input type="text" placeholder="Buscar cliente..." value={busqueda} onChange={(e) => setBusqueda(e.target.value)} className="w-full pl-11 p-3 bg-white rounded-xl shadow-sm border border-gray-200 outline-none focus:border-amber-500 font-medium text-sm text-gray-700 transition" />
+                <div className="mt-6 mb-2 flex gap-2 items-center">
+                    <div className="relative flex-1">
+                        <svg className="w-5 h-5 absolute left-4 top-1/2 transform -translate-y-1/2 text-gray-400" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M21 21l-6-6m2-5a7 7 0 11-14 0 7 7 0 0114 0z" /></svg>
+                        <input type="text" placeholder="Buscar cliente..." value={busqueda} onChange={(e) => setBusqueda(e.target.value)} className="w-full pl-11 p-3 bg-white rounded-xl shadow-sm border border-gray-200 outline-none focus:border-amber-500 font-medium text-sm text-gray-700 transition" />
+                    </div>
+                    {resumenCapitalAjeno.cantidad > 0 && (
+                        <button
+                            type="button"
+                            onClick={() => setSoloCapitalAjeno(prev => !prev)}
+                            className={`px-3.5 py-3 rounded-xl border text-[10px] font-black uppercase tracking-wider whitespace-nowrap shadow-sm transition flex items-center gap-1.5 ${soloCapitalAjeno
+                                ? 'bg-purple-600 border-purple-700 text-white'
+                                : 'bg-white border-purple-200 text-purple-700 hover:bg-purple-50'
+                                }`}
+                            title="Filtrar solo clientes con capital ajeno activo"
+                        >
+                            <span className={`w-1.5 h-1.5 rounded-full ${soloCapitalAjeno ? 'bg-white' : 'bg-purple-600'}`}></span>
+                            Ajeno
+                        </button>
+                    )}
+                </div>
+
+                <div className="flex items-center justify-between px-1 text-[11px] font-bold text-gray-500">
+                    <span className="flex items-center gap-1.5">
+                        <span className="w-2 h-2 rounded-full bg-emerald-500"></span>
+                        Activos: <strong className="text-neutral-800">{contadoresClientes.activos}</strong>
+                    </span>
+                    <span>
+                        Clientes totales: <strong className="text-neutral-800">{contadoresClientes.total}</strong>
+                    </span>
                 </div>
 
                 <div className="space-y-3">
@@ -416,7 +570,9 @@ export default function ListaPrestamos() {
                         <div className="flex justify-center py-8"><div className="w-8 h-8 border-4 border-amber-500 border-t-transparent rounded-full animate-spin"></div></div>
                     ) : clientesPaginados.length === 0 ? (
                         <div className="bg-white p-6 rounded-2xl shadow-sm text-center border border-gray-100">
-                            <p className="text-gray-400 font-medium text-sm">No se encontraron clientes.</p>
+                            <p className="text-gray-400 font-medium text-sm">
+                                {soloCapitalAjeno ? 'No se encontraron clientes con capital ajeno activo.' : 'No se encontraron clientes.'}
+                            </p>
                         </div>
                     ) : (
                         clientesPaginados.map((cliente) => (

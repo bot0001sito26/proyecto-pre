@@ -13,6 +13,12 @@ const getFechaLocal = (diasOffset = 0) => {
     return new Date(fecha.getTime() - fecha.getTimezoneOffset() * 60000).toISOString().split('T')[0];
 };
 
+const getFechaAnterior = (fechaStr) => {
+    const [y, m, d] = fechaStr.split('-').map(Number);
+    const prev = new Date(y, m - 1, d - 1);
+    return `${prev.getFullYear()}-${String(prev.getMonth() + 1).padStart(2, '0')}-${String(prev.getDate()).padStart(2, '0')}`;
+};
+
 const FECHA_CORTE_HISTORICO = '2026-11-28';
 const LOTE_SCROLL = 20;
 
@@ -33,6 +39,7 @@ export default function CuadreDiario() {
     });
     const [inyeccionesDia, setInyeccionesDia] = useState(0);
     const [cajaDisponibleActual, setCajaDisponibleActual] = useState(null);
+    const [cajaInicialSQL, setCajaInicialSQL] = useState(null);
 
     const [cargando, setCargando] = useState(() => {
         if (!cacheKey) return true;
@@ -72,7 +79,9 @@ export default function CuadreDiario() {
                 cierresManualesHoy = [];
             }
 
-            const [data, resIny, resCaja] = await Promise.all([
+            const fechaAnterior = getFechaAnterior(fechaSeleccionada);
+
+            const [data, resIny, resCaja, resCajaPrev] = await Promise.all([
                 obtenerCuadreConsolidadoPorFecha(user.id, fechaSeleccionada),
                 supabase
                     .from('inyecciones_caja')
@@ -83,6 +92,13 @@ export default function CuadreDiario() {
                     ? supabase.rpc('obtener_caja_en_fecha', {
                         p_prestamista_id: user.id,
                         p_fecha: fechaSeleccionada,
+                        p_cierres_manuales: cierresManualesHoy
+                    })
+                    : Promise.resolve({ data: null }),
+                fechaAnterior >= FECHA_CORTE_HISTORICO
+                    ? supabase.rpc('obtener_caja_en_fecha', {
+                        p_prestamista_id: user.id,
+                        p_fecha: fechaAnterior,
                         p_cierres_manuales: cierresManualesHoy
                     })
                     : Promise.resolve({ data: null })
@@ -97,11 +113,17 @@ export default function CuadreDiario() {
             const sumaIny = (resIny.data || []).reduce((acc, row) => acc + Number(row.monto || 0), 0);
             setInyeccionesDia(Number(sumaIny.toFixed(2)));
 
-            if (resCaja?.data !== null && resCaja?.data !== undefined) {
-                setCajaDisponibleActual(Number(resCaja.data || 0));
-            } else {
-                setCajaDisponibleActual(null);
-            }
+            setCajaDisponibleActual(
+                resCaja?.data !== null && resCaja?.data !== undefined
+                    ? Number(resCaja.data || 0)
+                    : null
+            );
+
+            setCajaInicialSQL(
+                resCajaPrev?.data !== null && resCajaPrev?.data !== undefined
+                    ? Number(resCajaPrev.data || 0)
+                    : null
+            );
         };
 
         cargar();
@@ -156,7 +178,9 @@ export default function CuadreDiario() {
     const mostrarArqueoCaja = categoriaFiltro === 'todos' && cobradorFiltro === 'todos' && cajaDisponibleActual !== null;
     const variacionTotalCaja = Number((flujoNetoRealCaja + inyeccionesDia).toFixed(2));
     const cajaFinalDia = mostrarArqueoCaja ? cajaDisponibleActual : null;
-    const cajaInicialDia = mostrarArqueoCaja ? Number((cajaDisponibleActual - variacionTotalCaja).toFixed(2)) : null;
+    const cajaInicialDia = mostrarArqueoCaja
+        ? (cajaInicialSQL !== null ? cajaInicialSQL : Number((cajaDisponibleActual - variacionTotalCaja).toFixed(2)))
+        : null;
 
     const proporcionesFlujo = useMemo(() => {
         const base = Math.max(resumen.caja, resumen.salidaCaja + resumen.gananciaRenovacion, 0.01);

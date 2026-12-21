@@ -18,6 +18,15 @@ const limpiarCachesRelacionados = () => {
     } catch { /* ignorar */ }
 };
 
+const registrarCierrePostCuadre = (prestamoId) => {
+    try {
+        const previos = JSON.parse(localStorage.getItem('anubis_cierres_post_cuadre') || '[]');
+        if (!previos.includes(prestamoId)) {
+            localStorage.setItem('anubis_cierres_post_cuadre', JSON.stringify([...previos, prestamoId]));
+        }
+    } catch { /* ignorar */ }
+};
+
 const evaluarPrestamoEnFecha = (pInfo, cuotasPrestamo, historialLiquidado, fechaObjetivo) => {
     let montoIngresadoFisicamenteHoy = 0;
     let cuotasPagadasHoy = 0;
@@ -325,16 +334,19 @@ export default function CalendarioCobros() {
     };
 
     const renovarPrestamo = (clienteId, prestamoId) => {
+        registrarCierrePostCuadre(prestamoId);
         limpiarCachesRelacionados();
         navigate('/nuevo-prestamo', { state: { preselectClienteId: clienteId, prestamoARenovar: prestamoId } });
     };
 
     const finalizarPrestamo = async () => {
+        const idFinalizar = prestamoSeleccionado.id;
         await Promise.all([
-            supabase.from('prestamos').update({ estado: 'completado', saldo_pendiente: 0, fecha_cierre: fecha }).eq('id', prestamoSeleccionado.id),
+            supabase.from('prestamos').update({ estado: 'completado', saldo_pendiente: 0, fecha_cierre: fecha }).eq('id', idFinalizar),
             supabase.from('historial_pagos').update({ estado_cobro: 'pagado', monto_recibido: prestamoSeleccionado.valor_cuota, fecha_pago_real: fecha })
-                .eq('prestamo_id', prestamoSeleccionado.id).in('estado_cobro', ['pendiente', 'no_pago'])
+                .eq('prestamo_id', idFinalizar).in('estado_cobro', ['pendiente', 'no_pago'])
         ]);
+        registrarCierrePostCuadre(idFinalizar);
         limpiarCachesRelacionados();
         setPrestamoSeleccionado(null);
         fetchPagos(true);
