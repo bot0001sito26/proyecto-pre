@@ -15,6 +15,10 @@ const ETIQUETA_COBRADOR = {
 };
 
 const money = (valor) => `$${Number(valor || 0).toFixed(2)}`;
+const signedMoney = (valor) => {
+    const n = Number(valor || 0);
+    return `${n >= 0 ? '+' : '-'}${money(Math.abs(n))}`;
+};
 
 export function generarCuadreDiarioPDF({
     fechaSeleccionada,
@@ -51,9 +55,18 @@ export function generarCuadreDiarioPDF({
     const totalGananciaEnCaja = gananciaTotalEnCaja ?? Number(
         (gananciaCobrosDiarios + Number(resumen.gananciaRenovacion || 0)).toFixed(2)
     );
+    const totalGananciaDia = Number(
+        (Number(resumen.gananciaCobros || 0) + Number(resumen.gananciaRenovacion || 0)).toFixed(2)
+    );
     const flujoNeto = flujoNetoRealCaja ?? Number(
         (Number(resumen.caja || 0) - Number(resumen.salidaCaja || 0) - Number(resumen.gananciaRenovacion || 0)).toFixed(2)
     );
+
+    const mostrarInyecciones = Number(inyeccionesDia || 0) !== 0 && categoriaFiltro === 'todos' && cobradorFiltro === 'todos';
+    const variacionTotalCaja = Number((flujoNeto + (mostrarInyecciones ? Number(inyeccionesDia) : 0)).toFixed(2));
+    const mostrarArqueo = cajaInicialDia !== null && cajaFinalDia !== null;
+    const cajaFinalCalculada = mostrarArqueo ? Number((Number(cajaInicialDia) + variacionTotalCaja).toFixed(2)) : null;
+    const diferenciaArqueo = mostrarArqueo ? Number((Number(cajaFinalDia) - cajaFinalCalculada).toFixed(2)) : 0;
 
     // 1. Encabezado Anubis
     doc.setFillColor(23, 23, 23);
@@ -94,86 +107,97 @@ export function generarCuadreDiarioPDF({
         }
     };
 
-    // 2. Resumen Ejecutivo Global del Día
+    // 2. Resumen Ejecutivo Lineal (de arriba hacia abajo)
     doc.setTextColor(23, 23, 23);
     doc.setFont('helvetica', 'bold');
     doc.setFontSize(10);
     doc.text('RESUMEN FINANCIERO DEL DÍA', marginX, cursorY);
     cursorY += 3;
 
-    const detalleGananciaCobros = resumen.gananciaCobros === 0
-        ? 'Sin ganancia en cobros'
-        : categoriaFiltro === 'todos'
-            ? `Diarios (en caja): ${money(gananciaCobrosDiarios)}  |  Periódicos (directo): ${money(gananciaCobrosPeriodicos)}`
-            : categoriaFiltro === 'diario'
-                ? 'Ganancia incluida en caja física'
-                : 'Cobro directo de interés (no pasa por caja)';
+    const filasResumen = [];
 
-    const filasResumen = [
-        [
-            'Total Recaudado en Efectivo',
-            `${resumen.cantidadCobros} ${resumen.cantidadCobros === 1 ? 'cliente cobrado' : 'clientes cobrados'}`,
-            money(resumen.cobrado)
-        ],
-        [
-            '1. Meter a Caja (Capital recuperado)',
-            resumen.ajeno > 0
-                ? `Propio: ${money(resumen.cajaPropia)}  |  Ajeno: ${money(resumen.ajeno)}`
-                : 'Capital recuperado en efectivo',
-            money(resumen.caja)
-        ],
-        [
-            '2. Salió de Caja (Préstamos entregados)',
-            resumen.cantidadSalidas === 0
-                ? 'Sin préstamos entregados'
-                : resumen.salidaAjena > 0
-                    ? `${resumen.cantidadSalidas} préstamo(s) — Propio: ${money(resumen.salidaPropia)} | Ajeno: ${money(resumen.salidaAjena)}`
-                    : `${resumen.cantidadSalidas} ${resumen.cantidadSalidas === 1 ? 'préstamo entregado' : 'préstamos entregados'}`,
-            `-${money(resumen.salidaCaja)}`
-        ],
-        [
-            'Ganancia por Cobros',
-            detalleGananciaCobros,
-            `+${money(resumen.gananciaCobros)}`
-        ]
-    ];
-
-    if (resumen.gananciaRenovacion > 0) {
+    if (mostrarArqueo) {
         filasResumen.push([
-            '3. Sacar de Caja (Renovaciones)',
-            `${resumen.cantidadRenovaciones} ${resumen.cantidadRenovaciones === 1 ? 'renovación' : 'renovaciones'} • Ganancia diarios del día: +${money(totalGananciaEnCaja)}`,
-            `-${money(resumen.gananciaRenovacion)}`
-        ]);
-    }
-
-    if (inyeccionesDia > 0 && categoriaFiltro === 'todos' && cobradorFiltro === 'todos') {
-        filasResumen.push([
-            'Inyecciones de Capital',
-            'Aporte directo registrado a caja',
-            `+${money(inyeccionesDia)}`
-        ]);
-    }
-
-    filasResumen.push([
-        resumen.gananciaRenovacion > 0
-            ? 'Flujo Neto de Caja (Entró - Salió - Retiro Renov.)'
-            : 'Flujo Neto de Caja (Entró - Salió)',
-        'Variación neta real del efectivo en caja',
-        `${flujoNeto >= 0 ? '+' : '-'}${money(Math.abs(flujoNeto))}`
-    ]);
-
-    if (cajaInicialDia !== null && cajaFinalDia !== null) {
-        filasResumen.unshift([
             'Caja Inicial del Día',
             'Saldo disponible al abrir la jornada',
             money(cajaInicialDia)
         ]);
+    }
+
+    if (mostrarInyecciones) {
         filasResumen.push([
-            'Caja Final del Día',
-            'Saldo disponible al cierre de la jornada',
-            money(cajaFinalDia)
+            Number(inyeccionesDia) >= 0 ? '+ Inyecciones de Capital' : '− Ajuste / Retiro de Caja',
+            Number(inyeccionesDia) >= 0
+                ? 'Aporte directo registrado a caja'
+                : 'Movimiento neto de inyecciones y ajustes del día',
+            signedMoney(inyeccionesDia)
         ]);
     }
+
+    filasResumen.push([
+        '+ Entró a Caja (Cobros)',
+        `Recaudado: ${money(resumen.cobrado)} (${resumen.cantidadCobros} ${resumen.cantidadCobros === 1 ? 'cliente' : 'clientes'})${resumen.ajeno > 0 ? ` • Propio: ${money(resumen.cajaPropia)} | Ajeno: ${money(resumen.ajeno)}` : ''
+        }`,
+        `+${money(resumen.caja)}`
+    ]);
+
+    filasResumen.push([
+        '− Salió en Préstamos',
+        resumen.cantidadSalidas === 0
+            ? 'Sin préstamos entregados'
+            : resumen.salidaAjena > 0
+                ? `${resumen.cantidadSalidas} préstamo(s) — Propio: ${money(resumen.salidaPropia)} | Ajeno: ${money(resumen.salidaAjena)}`
+                : `${resumen.cantidadSalidas} ${resumen.cantidadSalidas === 1 ? 'préstamo entregado' : 'préstamos entregados'}`,
+        resumen.salidaCaja > 0 ? `-${money(resumen.salidaCaja)}` : '$0.00'
+    ]);
+
+    if (resumen.gananciaRenovacion > 0) {
+        filasResumen.push([
+            '− Retiro Renovaciones',
+            `${resumen.cantidadRenovaciones} ${resumen.cantidadRenovaciones === 1 ? 'renovación' : 'renovaciones'} • Ganancia diarios retenida: +${money(totalGananciaEnCaja)}`,
+            `-${money(resumen.gananciaRenovacion)}`
+        ]);
+    }
+
+    if (mostrarArqueo) {
+        filasResumen.push([
+            '= Caja Final del Día',
+            `Movimiento neto del día: ${signedMoney(variacionTotalCaja)}${mostrarInyecciones ? ' (incluye iny./ajustes)' : ''}`,
+            money(cajaFinalCalculada)
+        ]);
+
+        if (Math.abs(diferenciaArqueo) >= 0.01) {
+            filasResumen.push([
+                '⚠ Diferencia con Sistema',
+                `Saldo reportado por sistema: ${money(cajaFinalDia)}`,
+                signedMoney(diferenciaArqueo)
+            ]);
+        }
+    } else {
+        filasResumen.push([
+            '= Flujo Neto de Caja',
+            resumen.gananciaRenovacion > 0
+                ? 'Entró − Salió − Retiro renovaciones'
+                : 'Entró − Salió en préstamos',
+            signedMoney(variacionTotalCaja)
+        ]);
+    }
+
+    const detalleGanancia = totalGananciaDia === 0
+        ? 'Sin ganancia registrada en el día'
+        : [
+            `Cobros: ${money(resumen.gananciaCobros)}${categoriaFiltro === 'todos' && resumen.gananciaCobros > 0
+                ? ` (Diarios ${money(gananciaCobrosDiarios)} | Periódicos ${money(gananciaCobrosPeriodicos)})`
+                : ''
+            }`,
+            resumen.gananciaRenovacion > 0 ? `Renov.: ${money(resumen.gananciaRenovacion)}` : null
+        ].filter(Boolean).join(' • ');
+
+    filasResumen.push([
+        'Ganancia del Día (aparte)',
+        detalleGanancia,
+        `+${money(totalGananciaDia)}`
+    ]);
 
     autoTable(doc, {
         startY: cursorY,
@@ -193,39 +217,42 @@ export function generarCuadreDiarioPDF({
             cellPadding: 2.6
         },
         columnStyles: {
-            0: { fontStyle: 'bold', cellWidth: 68 },
+            0: { fontStyle: 'bold', cellWidth: 62 },
             1: { cellWidth: 'auto', textColor: [82, 82, 82] },
             2: { halign: 'right', fontStyle: 'bold', cellWidth: 32 }
         },
         didParseCell: (data) => {
             if (data.section !== 'body') return;
             const label = String(data.row.raw?.[0] || '');
-            if (label.startsWith('Caja Inicial') || label.startsWith('Caja Final')) {
+            if (label.startsWith('Caja Inicial') || label.startsWith('= Caja Final')) {
                 data.cell.styles.fillColor = [23, 23, 23];
-                data.cell.styles.textColor = label.startsWith('Caja Final')
+                data.cell.styles.textColor = label.startsWith('= Caja Final')
                     ? [245, 158, 11]
                     : [255, 255, 255];
                 data.cell.styles.fontStyle = 'bold';
-            } else if (label.startsWith('1. Meter a Caja')) {
-                data.cell.styles.fillColor = [239, 246, 255];
-                if (data.column.index === 2) data.cell.styles.textColor = [30, 58, 138];
-            } else if (label.startsWith('2. Salió de Caja')) {
-                data.cell.styles.fillColor = [255, 241, 242];
-                if (data.column.index === 2) data.cell.styles.textColor = [190, 18, 60];
-            } else if (label.startsWith('Ganancia')) {
-                data.cell.styles.fillColor = [236, 253, 245];
-                if (data.column.index === 2) data.cell.styles.textColor = [4, 120, 87];
-            } else if (label.startsWith('3. Sacar de Caja')) {
-                data.cell.styles.fillColor = [255, 251, 235];
-                if (data.column.index === 2) data.cell.styles.textColor = [146, 64, 14];
-            } else if (label.startsWith('Inyecciones')) {
+            } else if (label.startsWith('+ Inyecciones') || label.startsWith('− Ajuste')) {
                 data.cell.styles.fillColor = [238, 242, 255];
                 if (data.column.index === 2) data.cell.styles.textColor = [49, 46, 129];
-            } else if (label.startsWith('Flujo Neto')) {
+            } else if (label.startsWith('+ Entró a Caja')) {
+                data.cell.styles.fillColor = [239, 246, 255];
+                if (data.column.index === 2) data.cell.styles.textColor = [30, 58, 138];
+            } else if (label.startsWith('− Salió')) {
+                data.cell.styles.fillColor = [255, 241, 242];
+                if (data.column.index === 2) data.cell.styles.textColor = [190, 18, 60];
+            } else if (label.startsWith('− Retiro Renovaciones')) {
+                data.cell.styles.fillColor = [255, 251, 235];
+                if (data.column.index === 2) data.cell.styles.textColor = [146, 64, 14];
+            } else if (label.startsWith('= Flujo Neto')) {
                 data.cell.styles.fillColor = [243, 244, 246];
                 if (data.column.index === 2) {
-                    data.cell.styles.textColor = flujoNeto >= 0 ? [30, 58, 138] : [190, 18, 60];
+                    data.cell.styles.textColor = variacionTotalCaja >= 0 ? [30, 58, 138] : [190, 18, 60];
                 }
+            } else if (label.startsWith('⚠ Diferencia')) {
+                data.cell.styles.fillColor = [254, 243, 199];
+                data.cell.styles.textColor = [146, 64, 14];
+            } else if (label.startsWith('Ganancia del Día')) {
+                data.cell.styles.fillColor = [236, 253, 245];
+                if (data.column.index === 2) data.cell.styles.textColor = [4, 120, 87];
             }
         }
     });
