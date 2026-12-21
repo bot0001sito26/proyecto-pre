@@ -176,19 +176,17 @@ export default function CuadreDiario() {
 
     const mostrarInyecciones = inyeccionesDia > 0 && categoriaFiltro === 'todos' && cobradorFiltro === 'todos';
     const mostrarArqueoCaja = categoriaFiltro === 'todos' && cobradorFiltro === 'todos' && cajaDisponibleActual !== null;
-    const variacionTotalCaja = Number((flujoNetoRealCaja + inyeccionesDia).toFixed(2));
+    const variacionTotalCaja = Number((flujoNetoRealCaja + (mostrarInyecciones ? inyeccionesDia : 0)).toFixed(2));
     const cajaFinalDia = mostrarArqueoCaja ? cajaDisponibleActual : null;
     const cajaInicialDia = mostrarArqueoCaja
         ? (cajaInicialSQL !== null ? cajaInicialSQL : Number((cajaDisponibleActual - variacionTotalCaja).toFixed(2)))
         : null;
-
-    const proporcionesFlujo = useMemo(() => {
-        const base = Math.max(resumen.caja, resumen.salidaCaja + resumen.gananciaRenovacion, 0.01);
-        const pctSalidas = Math.min(100, (resumen.salidaCaja / base) * 100);
-        const pctRetiro = Math.min(100 - pctSalidas, (resumen.gananciaRenovacion / base) * 100);
-        const pctNeto = flujoNetoRealCaja > 0 ? Math.min(100 - pctSalidas - pctRetiro, (flujoNetoRealCaja / base) * 100) : 0;
-        return { pctSalidas, pctRetiro, pctNeto };
-    }, [resumen.caja, resumen.salidaCaja, resumen.gananciaRenovacion, flujoNetoRealCaja]);
+    const cajaFinalCalculada = mostrarArqueoCaja
+        ? Number((cajaInicialDia + variacionTotalCaja).toFixed(2))
+        : null;
+    const diferenciaArqueo = mostrarArqueoCaja
+        ? Number((cajaFinalDia - cajaFinalCalculada).toFixed(2))
+        : 0;
 
     const cobrosDelDia = useMemo(() => movimientosFiltrados.filter(m => !m.esRenovacion && !m.esSalida), [movimientosFiltrados]);
     const salidasDelDia = useMemo(() => movimientosFiltrados.filter(m => m.esSalida), [movimientosFiltrados]);
@@ -243,22 +241,22 @@ export default function CuadreDiario() {
                     </div>
                 </div>
 
-                {/* Panel Superior: Filtros + Resumen estilo recibo */}
-                <div className="bg-white p-4 rounded-2xl shadow-sm border border-gray-100 space-y-4">
+                {/* Filtros */}
+                <div className="bg-white p-3.5 rounded-2xl shadow-sm border border-gray-100 space-y-2.5">
                     <div className="grid grid-cols-3 gap-1 bg-gray-100 p-1 rounded-xl">
                         {[{ id: 'todos', label: 'Todos' }, { id: 'diario', label: 'Diarios' }, { id: 'periodico', label: 'Periódicos' }].map(tab => (
                             <button
                                 key={tab.id}
                                 type="button"
                                 onClick={() => setCategoriaFiltro(tab.id)}
-                                className={`py-2 rounded-lg text-xs font-black uppercase tracking-wider transition ${categoriaFiltro === tab.id ? 'bg-neutral-900 text-amber-400 shadow-sm' : 'text-gray-500 hover:text-neutral-800'}`}
+                                className={`py-1.5 rounded-lg text-xs font-black uppercase tracking-wider transition ${categoriaFiltro === tab.id ? 'bg-neutral-900 text-amber-400 shadow-sm' : 'text-gray-500 hover:text-neutral-800'}`}
                             >
                                 {tab.label}
                             </button>
                         ))}
                     </div>
 
-                    <div className="flex flex-col sm:flex-row gap-2.5">
+                    <div className="flex flex-col sm:flex-row gap-2">
                         <div className="flex-1 flex items-center gap-1.5">
                             <input
                                 type="date"
@@ -276,77 +274,58 @@ export default function CuadreDiario() {
                             <option value="ayudante">Ayudante</option>
                         </select>
                     </div>
+                </div>
 
-                    {/* Arqueo de Caja (desde 28/11/2026 + Todos) */}
-                    {mostrarArqueoCaja && (
-                        <div className="grid grid-cols-3 gap-2 bg-neutral-900 text-white rounded-xl p-3 text-center">
+                {/* Estado de Cuenta Lineal (de arriba hacia abajo) */}
+                <div className="bg-white rounded-2xl shadow-sm border border-gray-100 overflow-hidden">
+                    {/* 1. Punto de partida: Caja Inicial */}
+                    {mostrarArqueoCaja ? (
+                        <div className="bg-neutral-900 text-white px-5 py-4 flex items-center justify-between gap-3">
                             <div>
-                                <p className="text-[9px] font-black text-neutral-400 uppercase tracking-widest">Caja Inicial</p>
-                                <p className="text-base sm:text-lg font-black mt-0.5">
-                                    {cargando ? '...' : `$${cajaInicialDia.toFixed(2)}`}
+                                <p className="text-[10px] font-black text-neutral-400 uppercase tracking-widest">
+                                    Caja Inicial • {formatearFechaLatam(fechaSeleccionada)}
                                 </p>
+                                <p className="text-[11px] text-neutral-400">Saldo con el que abriste la jornada</p>
                             </div>
-                            <div className="border-x border-neutral-700 px-1">
-                                <p className="text-[9px] font-black text-neutral-400 uppercase tracking-widest">
-                                    {mostrarInyecciones ? 'Flujo + Iny.' : 'Flujo Día'}
-                                </p>
-                                <p className={`text-base sm:text-lg font-black mt-0.5 ${variacionTotalCaja >= 0 ? 'text-emerald-400' : 'text-rose-400'}`}>
-                                    {cargando ? '...' : `${variacionTotalCaja >= 0 ? '+' : '-'}$${Math.abs(variacionTotalCaja).toFixed(2)}`}
-                                </p>
-                            </div>
-                            <div>
-                                <p className="text-[9px] font-black text-amber-400 uppercase tracking-widest">Caja Final</p>
-                                <p className="text-base sm:text-lg font-black text-amber-400 mt-0.5">
-                                    {cargando ? '...' : `$${cajaFinalDia.toFixed(2)}`}
-                                </p>
-                            </div>
+                            <p className="text-2xl font-black tracking-tight shrink-0">
+                                {cargando ? '...' : `$${cajaInicialDia.toFixed(2)}`}
+                            </p>
+                        </div>
+                    ) : (
+                        <div className="bg-neutral-900 text-white px-5 py-3 flex items-center justify-between">
+                            <p className="text-[10px] font-black text-amber-400 uppercase tracking-widest">
+                                Resumen del Flujo • {formatearFechaLatam(fechaSeleccionada)}
+                            </p>
+                            <span className="text-[10px] font-bold text-neutral-400 uppercase">Vista filtrada</span>
                         </div>
                     )}
 
-                    {/* Dato protagonista: Flujo Neto de Caja */}
-                    <div className="pt-3 border-t border-gray-100 space-y-2.5">
-                        <div className="flex items-end justify-between gap-2">
-                            <div>
-                                <p className="text-[10px] font-black text-gray-400 uppercase tracking-widest">
-                                    Flujo Neto de Caja ({formatearFechaLatam(fechaSeleccionada)})
-                                </p>
-                                <p className="text-xs font-medium text-gray-500">
-                                    Recaudado: <span className="font-bold text-neutral-800">{cargando ? '...' : `$${resumen.cobrado.toFixed(2)}`}</span> ({resumen.cantidadCobros} {resumen.cantidadCobros === 1 ? 'cliente' : 'clientes'})
-                                </p>
-                            </div>
-                            <p className={`text-3xl font-black leading-none ${flujoNetoRealCaja >= 0 ? 'text-neutral-900' : 'text-rose-700'}`}>
-                                {cargando ? '...' : `${flujoNetoRealCaja >= 0 ? '+' : '-'}$${Math.abs(flujoNetoRealCaja).toFixed(2)}`}
-                            </p>
-                        </div>
-
-                        {(resumen.caja > 0 || resumen.salidaCaja > 0 || resumen.gananciaRenovacion > 0) && (
-                            <div className="space-y-1.5">
-                                <div className="w-full h-1.5 bg-gray-100 rounded-full overflow-hidden flex">
-                                    {proporcionesFlujo.pctNeto > 0 && <div style={{ width: `${proporcionesFlujo.pctNeto}%` }} className="bg-blue-600 h-full transition-all duration-300" />}
-                                    {proporcionesFlujo.pctSalidas > 0 && <div style={{ width: `${proporcionesFlujo.pctSalidas}%` }} className="bg-rose-500 h-full transition-all duration-300" />}
-                                    {proporcionesFlujo.pctRetiro > 0 && <div style={{ width: `${proporcionesFlujo.pctRetiro}%` }} className="bg-amber-500 h-full transition-all duration-300" />}
+                    {/* 2. Movimientos en orden de suma/resta */}
+                    <div className="divide-y divide-gray-100 px-5 text-sm">
+                        {mostrarInyecciones && (
+                            <div className="py-3 flex items-center justify-between gap-3">
+                                <div>
+                                    <p className="font-bold text-neutral-800 flex items-center gap-2">
+                                        <span className="text-indigo-600 font-black w-4 text-center">+</span>
+                                        Inyecciones de capital
+                                    </p>
+                                    <p className="text-[11px] text-gray-500 pl-6">Aporte directo registrado a caja</p>
                                 </div>
-                                <div className="flex flex-wrap items-center gap-x-4 gap-y-1 text-[10px] font-semibold text-gray-500">
-                                    {flujoNetoRealCaja > 0 && <span className="flex items-center gap-1"><span className="w-1.5 h-1.5 rounded-full bg-blue-600 inline-block" />Queda en caja</span>}
-                                    {resumen.salidaCaja > 0 && <span className="flex items-center gap-1"><span className="w-1.5 h-1.5 rounded-full bg-rose-500 inline-block" />Prestado</span>}
-                                    {resumen.gananciaRenovacion > 0 && <span className="flex items-center gap-1"><span className="w-1.5 h-1.5 rounded-full bg-amber-500 inline-block" />Retiro renov.</span>}
-                                </div>
+                                <span className="font-black text-indigo-700 shrink-0">
+                                    {cargando ? '...' : `+$${inyeccionesDia.toFixed(2)}`}
+                                </span>
                             </div>
                         )}
-                    </div>
 
-                    {/* Lista de movimientos estilo recibo */}
-                    <div className="divide-y divide-gray-100 border-t border-gray-100 text-sm">
-                        <div className="py-2.5 flex items-start justify-between gap-3">
+                        <div className="py-3 flex items-start justify-between gap-3">
                             <div>
                                 <p className="font-bold text-neutral-800 flex items-center gap-2">
-                                    <span className="w-2 h-2 rounded-full bg-blue-600 shrink-0" />
-                                    Entró a caja
+                                    <span className="text-blue-600 font-black w-4 text-center">+</span>
+                                    Entró a caja (cobros)
                                 </p>
-                                <p className="text-[11px] text-gray-500 pl-4">
-                                    {resumen.ajeno > 0
-                                        ? `Propio: $${resumen.cajaPropia.toFixed(2)} • Ajeno: $${resumen.ajeno.toFixed(2)}`
-                                        : 'Capital recuperado'}
+                                <p className="text-[11px] text-gray-500 pl-6">
+                                    Recaudado: <strong className="text-neutral-700">${resumen.cobrado.toFixed(2)}</strong> ({resumen.cantidadCobros} {resumen.cantidadCobros === 1 ? 'cliente' : 'clientes'})
+                                    {resumen.ajeno > 0 && <> • Propio: ${resumen.cajaPropia.toFixed(2)} • Ajeno: ${resumen.ajeno.toFixed(2)}</>}
                                 </p>
                             </div>
                             <span className="font-black text-blue-700 shrink-0">
@@ -354,13 +333,13 @@ export default function CuadreDiario() {
                             </span>
                         </div>
 
-                        <div className="py-2.5 flex items-start justify-between gap-3">
+                        <div className="py-3 flex items-start justify-between gap-3">
                             <div>
                                 <p className="font-bold text-neutral-800 flex items-center gap-2">
-                                    <span className="w-2 h-2 rounded-full bg-rose-500 shrink-0" />
+                                    <span className="text-rose-500 font-black w-4 text-center">−</span>
                                     Salió en préstamos
                                 </p>
-                                <p className="text-[11px] text-gray-500 pl-4">
+                                <p className="text-[11px] text-gray-500 pl-6">
                                     {resumen.cantidadSalidas === 0
                                         ? 'Sin préstamos entregados'
                                         : resumen.salidaAjena > 0
@@ -374,14 +353,14 @@ export default function CuadreDiario() {
                         </div>
 
                         {resumen.gananciaRenovacion > 0 && (
-                            <div className="py-2.5 flex items-start justify-between gap-3">
+                            <div className="py-3 flex items-start justify-between gap-3">
                                 <div>
                                     <p className="font-bold text-neutral-800 flex items-center gap-2">
-                                        <span className="w-2 h-2 rounded-full bg-amber-500 shrink-0" />
+                                        <span className="text-amber-500 font-black w-4 text-center">−</span>
                                         Retiro renovaciones
                                     </p>
-                                    <p className="text-[11px] text-gray-500 pl-4">
-                                        {resumen.cantidadRenovaciones} {resumen.cantidadRenovaciones === 1 ? 'renovación' : 'renovaciones'} • Ganancia diarios en caja: +${gananciaTotalEnCaja.toFixed(2)}
+                                    <p className="text-[11px] text-gray-500 pl-6">
+                                        {resumen.cantidadRenovaciones} {resumen.cantidadRenovaciones === 1 ? 'renovación' : 'renovaciones'} • Ganancia diarios retenida
                                     </p>
                                 </div>
                                 <span className="font-black text-amber-700 shrink-0">
@@ -389,26 +368,49 @@ export default function CuadreDiario() {
                                 </span>
                             </div>
                         )}
+                    </div>
 
-                        {mostrarInyecciones && (
-                            <div className="py-2.5 flex items-center justify-between gap-3">
-                                <p className="font-bold text-neutral-800 flex items-center gap-2">
-                                    <span className="w-2 h-2 rounded-full bg-indigo-500 shrink-0" />
-                                    Inyecciones de capital
+                    {/* 3. Resultado final de la resta */}
+                    <div className="bg-gray-50 border-t-2 border-gray-200 px-5 py-3.5 space-y-2">
+                        <div className="flex items-center justify-between gap-3">
+                            <div>
+                                <p className="text-[10px] font-black uppercase tracking-widest text-gray-500">
+                                    {mostrarArqueoCaja ? 'Caja Final (según flujo)' : 'Flujo Neto del Día'}
                                 </p>
-                                <span className="font-black text-indigo-700 shrink-0">
-                                    +${inyeccionesDia.toFixed(2)}
+                                <p className="text-[11px] text-gray-500">
+                                    Movimiento neto: <strong className={variacionTotalCaja >= 0 ? 'text-emerald-700' : 'text-rose-700'}>
+                                        {variacionTotalCaja >= 0 ? '+' : '-'}${Math.abs(variacionTotalCaja).toFixed(2)}
+                                    </strong>
+                                    {mostrarInyecciones && <> (incluye +${inyeccionesDia.toFixed(2)} iny.)</>}
+                                </p>
+                            </div>
+                            <p className={`text-2xl font-black shrink-0 ${mostrarArqueoCaja ? 'text-neutral-900' : (variacionTotalCaja >= 0 ? 'text-emerald-700' : 'text-rose-700')}`}>
+                                {cargando
+                                    ? '...'
+                                    : mostrarArqueoCaja
+                                        ? `$${cajaFinalCalculada.toFixed(2)}`
+                                        : `${variacionTotalCaja >= 0 ? '+' : '-'}$${Math.abs(variacionTotalCaja).toFixed(2)}`}
+                            </p>
+                        </div>
+
+                        {mostrarArqueoCaja && !cargando && Math.abs(diferenciaArqueo) >= 0.01 && (
+                            <div className="bg-amber-50 border border-amber-200 rounded-xl px-3 py-2 flex items-center justify-between gap-2 text-xs">
+                                <span className="font-bold text-amber-900">
+                                    Sistema reporta: <strong>${cajaFinalDia.toFixed(2)}</strong>
+                                </span>
+                                <span className="font-black text-amber-800 shrink-0">
+                                    Dif.: {diferenciaArqueo > 0 ? '+' : '-'}${Math.abs(diferenciaArqueo).toFixed(2)}
                                 </span>
                             </div>
                         )}
                     </div>
 
-                    {/* Pie discreto: Ganancia del día */}
-                    <div className="pt-2.5 border-t border-dashed border-gray-200 flex items-center justify-between gap-2 text-xs">
+                    {/* 4. Ganancia del día (informativo, aparte de la caja) */}
+                    <div className="border-t border-dashed border-gray-200 px-5 py-3 bg-emerald-50/40 flex items-center justify-between gap-2 text-xs">
                         <div className="min-w-0">
-                            <span className="font-bold text-emerald-700">Ganancia del día</span>
+                            <span className="font-black text-emerald-800 uppercase tracking-wider text-[10px]">Ganancia del día (aparte de caja)</span>
                             {!cargando && gananciaTotalDia > 0 && (
-                                <span className="block text-[10px] text-gray-500">
+                                <span className="block text-[11px] text-emerald-700/80">
                                     Cobros: ${resumen.gananciaCobros.toFixed(2)}
                                     {categoriaFiltro === 'todos' && resumen.gananciaCobros > 0 && (
                                         <> (Diarios $${desgloseGananciaCobros.diarios.toFixed(2)} • Periódicos $${desgloseGananciaCobros.periodicos.toFixed(2)})</>
@@ -417,7 +419,7 @@ export default function CuadreDiario() {
                                 </span>
                             )}
                         </div>
-                        <span className="font-black text-emerald-700 text-sm shrink-0">
+                        <span className="font-black text-emerald-700 text-base shrink-0">
                             {cargando ? '...' : `+$${gananciaTotalDia.toFixed(2)}`}
                         </span>
                     </div>
