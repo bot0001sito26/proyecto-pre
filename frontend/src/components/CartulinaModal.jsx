@@ -3,6 +3,7 @@ import supabase from '../supabaseClient';
 import ConfirmModal from './ConfirmModal';
 import { generarCartulinaPDF } from '../utils/pdf/generarCartulinaPDF';
 import { calcularEstadoCapitalCuotaFija } from '../utils/calculos/finanzasCalculos';
+import UnificarPeriodicoModal from './UnificarPeriodicoModal';
 
 const registrarCierrePostCuadre = (prestamoId) => {
     if (!prestamoId) return;
@@ -19,6 +20,7 @@ export default function CartulinaModal({ prestamo, onClose, onRenovar, onFinaliz
     const [cuotas, setCuotas] = useState([]);
     const [cargando, setCargando] = useState(true);
     const [cuotaParaNota, setCuotaParaNota] = useState(null);
+    const [mostrarUnificar, setMostrarUnificar] = useState(false);
 
     const [cobradorLocal, setCobradorLocal] = useState(prestamo?.cobrador || 'principal');
     const [estadoPrestamoLocal, setEstadoPrestamoLocal] = useState(prestamo?.estado || 'activo');
@@ -49,6 +51,7 @@ export default function CartulinaModal({ prestamo, onClose, onRenovar, onFinaliz
             setEstadoPrestamoLocal(prestamo.estado || 'activo');
             setCuotaParaNota(null);
             setEditandoMonto(false);
+            setMostrarUnificar(false);
         }
     }, [prestamo]);
 
@@ -656,6 +659,15 @@ export default function CartulinaModal({ prestamo, onClose, onRenovar, onFinaliz
                                     Finalizar
                                 </button>
                             </div>
+                            {prestamoLocal.tipo_prestamo !== 'mensual_interes' && (
+                                <button
+                                    type="button"
+                                    onClick={() => setMostrarUnificar(true)}
+                                    className="w-full bg-blue-600 hover:bg-blue-700 text-white font-black uppercase tracking-wider py-2.5 rounded-lg shadow-sm text-[11px] transition"
+                                >
+                                    Pasar / Unificar a Periódico
+                                </button>
+                            )}
                         </div>
                     ) : (
                         <div className="p-3 border-t border-neutral-200 bg-neutral-100 text-center">
@@ -666,6 +678,18 @@ export default function CartulinaModal({ prestamo, onClose, onRenovar, onFinaliz
                     )}
                 </div>
             </div>
+
+            {mostrarUnificar && (
+                <UnificarPeriodicoModal
+                    prestamoActual={prestamoLocal}
+                    onClose={() => setMostrarUnificar(false)}
+                    onCompletado={() => {
+                        setMostrarUnificar(false);
+                        onUpdate?.();
+                        onClose();
+                    }}
+                />
+            )}
 
             <ConfirmModal
                 isOpen={modalConf.isOpen}
