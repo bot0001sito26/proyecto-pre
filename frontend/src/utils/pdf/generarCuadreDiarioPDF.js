@@ -30,6 +30,7 @@ export function generarCuadreDiarioPDF({
     flujoNetoRealCaja,
     cajaInicialDia = null,
     cajaFinalDia = null,
+    ajenoAcumulado = 0,
     inyeccionesDia = 0,
     cobrosDelDia = [],
     salidasDelDia = [],
@@ -58,15 +59,23 @@ export function generarCuadreDiarioPDF({
     const totalGananciaDia = Number(
         (Number(resumen.gananciaCobros || 0) + Number(resumen.gananciaRenovacion || 0)).toFixed(2)
     );
-    const flujoNeto = flujoNetoRealCaja ?? Number(
-        (Number(resumen.caja || 0) - Number(resumen.salidaCaja || 0) - Number(resumen.gananciaRenovacion || 0)).toFixed(2)
+
+    const flujoNetoPropio = flujoNetoRealCaja ?? Number(
+        (Number(resumen.cajaPropia || 0) - Number(resumen.salidaPropia || 0) - Number(resumen.gananciaRenovacion || 0)).toFixed(2)
     );
+    const flujoNetoAjeno = Number(
+        (Number(resumen.ajeno || 0) - Number(resumen.salidaAjena || 0)).toFixed(2)
+    );
+    const hayMovimientoAjeno = Number(resumen.ajeno || 0) > 0 || Number(resumen.salidaAjena || 0) > 0;
 
     const mostrarInyecciones = Number(inyeccionesDia || 0) !== 0 && categoriaFiltro === 'todos' && cobradorFiltro === 'todos';
-    const variacionTotalCaja = Number((flujoNeto + (mostrarInyecciones ? Number(inyeccionesDia) : 0)).toFixed(2));
+    const variacionPropiaCaja = Number((flujoNetoPropio + (mostrarInyecciones ? Number(inyeccionesDia) : 0)).toFixed(2));
+    const variacionTotalCaja = Number((variacionPropiaCaja + flujoNetoAjeno).toFixed(2));
+
     const mostrarArqueo = cajaInicialDia !== null && cajaFinalDia !== null;
-    const cajaFinalCalculada = mostrarArqueo ? Number((Number(cajaInicialDia) + variacionTotalCaja).toFixed(2)) : null;
-    const diferenciaArqueo = mostrarArqueo ? Number((Number(cajaFinalDia) - cajaFinalCalculada).toFixed(2)) : 0;
+    const cajaFinalPropia = mostrarArqueo ? Number((Number(cajaInicialDia) + variacionPropiaCaja).toFixed(2)) : null;
+    const cajaFinalTotal = mostrarArqueo ? Number((cajaFinalPropia + Number(ajenoAcumulado || 0)).toFixed(2)) : null;
+    const diferenciaArqueo = mostrarArqueo ? Number((Number(cajaFinalDia) - cajaFinalPropia).toFixed(2)) : 0;
 
     // 1. Encabezado Anubis
     doc.setFillColor(23, 23, 23);
@@ -118,8 +127,8 @@ export function generarCuadreDiarioPDF({
 
     if (mostrarArqueo) {
         filasResumen.push([
-            'Caja Inicial del Día',
-            'Saldo disponible al abrir la jornada',
+            'Caja Inicial (Propio)',
+            'Saldo propio disponible al abrir la jornada',
             money(cajaInicialDia)
         ]);
     }
@@ -160,25 +169,33 @@ export function generarCuadreDiarioPDF({
     }
 
     if (mostrarArqueo) {
+        const detalleCajaFinal = Number(ajenoAcumulado || 0) > 0
+            ? `Movimiento neto del día: ${signedMoney(variacionTotalCaja)}${mostrarInyecciones ? ' (incluye iny./ajustes)' : ''} • Propio: ${money(cajaFinalPropia)} | Ajeno: ${money(ajenoAcumulado)}`
+            : `Movimiento neto del día: ${signedMoney(variacionTotalCaja)}${mostrarInyecciones ? ' (incluye iny./ajustes)' : ''}`;
+
         filasResumen.push([
             '= Caja Final del Día',
-            `Movimiento neto del día: ${signedMoney(variacionTotalCaja)}${mostrarInyecciones ? ' (incluye iny./ajustes)' : ''}`,
-            money(cajaFinalCalculada)
+            detalleCajaFinal,
+            money(cajaFinalTotal)
         ]);
 
         if (Math.abs(diferenciaArqueo) >= 0.01) {
             filasResumen.push([
                 '⚠ Diferencia con Sistema',
-                `Saldo reportado por sistema: ${money(cajaFinalDia)}`,
+                `Saldo propio reportado por sistema: ${money(cajaFinalDia)}`,
                 signedMoney(diferenciaArqueo)
             ]);
         }
     } else {
+        const detalleFlujo = hayMovimientoAjeno
+            ? `Movimiento neto • Propio: ${signedMoney(variacionPropiaCaja)} | Ajeno: ${signedMoney(flujoNetoAjeno)}`
+            : (resumen.gananciaRenovacion > 0
+                ? 'Entró − Salió − Retiro renovaciones'
+                : 'Entró − Salió en préstamos');
+
         filasResumen.push([
             '= Flujo Neto de Caja',
-            resumen.gananciaRenovacion > 0
-                ? 'Entró − Salió − Retiro renovaciones'
-                : 'Entró − Salió en préstamos',
+            detalleFlujo,
             signedMoney(variacionTotalCaja)
         ]);
     }

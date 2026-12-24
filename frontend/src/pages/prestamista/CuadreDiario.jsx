@@ -40,6 +40,7 @@ export default function CuadreDiario() {
     const [inyeccionesDia, setInyeccionesDia] = useState(0);
     const [cajaDisponibleActual, setCajaDisponibleActual] = useState(null);
     const [cajaInicialSQL, setCajaInicialSQL] = useState(null);
+    const [ajenoAcumulado, setAjenoAcumulado] = useState(0);
 
     const [cargando, setCargando] = useState(() => {
         if (!cacheKey) return true;
@@ -81,7 +82,7 @@ export default function CuadreDiario() {
 
             const fechaAnterior = getFechaAnterior(fechaSeleccionada);
 
-            const [data, resIny, resCaja, resCajaPrev] = await Promise.all([
+            const [data, resIny, resCaja, resCajaPrev, resAjenos] = await Promise.all([
                 obtenerCuadreConsolidadoPorFecha(user.id, fechaSeleccionada),
                 supabase
                     .from('inyecciones_caja')
@@ -101,7 +102,19 @@ export default function CuadreDiario() {
                         p_fecha: fechaAnterior,
                         p_cierres_manuales: cierresManualesHoy
                     })
-                    : Promise.resolve({ data: null })
+                    : Promise.resolve({ data: null }),
+                // Mismo cálculo de capital ajeno cobrado que hace ListaPrestamos.jsx
+                supabase
+                    .from('historial_pagos')
+                    .select(`
+                        monto_recibido, fecha_cobro, fecha_pago_real, estado_cobro,
+                        prestamos!inner ( id, prestamista_id, estado, es_capital_ajeno, valor_cuota )
+                    `)
+                    .eq('prestamos.prestamista_id', user.id)
+                    .eq('prestamos.estado', 'activo')
+                    .eq('prestamos.es_capital_ajeno', true)
+                    .in('estado_cobro', ['pagado', 'renovado'])
+                    .range(0, 4999)
             ]);
 
             if (!activo) return;
@@ -124,6 +137,15 @@ export default function CuadreDiario() {
                     ? Number(resCajaPrev.data || 0)
                     : null
             );
+
+            const totalCobradoAjeno = (resAjenos?.data || []).reduce((sum, pago) => {
+                const fechaPago = pago.fecha_pago_real || pago.fecha_cobro;
+                if (fechaPago && fechaPago <= fechaSeleccionada) {
+                    return sum + Number(pago.monto_recibido || pago.prestamos?.valor_cuota || 0);
+                }
+                return sum;
+            }, 0);
+            setAjenoAcumulado(Number(totalCobradoAjeno.toFixed(2)));
         };
 
         cargar();
@@ -169,23 +191,38 @@ export default function CuadreDiario() {
         [resumen.gananciaCobros, resumen.gananciaRenovacion]
     );
 
-    const flujoNetoRealCaja = useMemo(
-        () => Number((resumen.caja - resumen.salidaCaja - resumen.gananciaRenovacion).toFixed(2)),
-        [resumen.caja, resumen.salidaCaja, resumen.gananciaRenovacion]
+    // Variación propia del día (coincide exacto con obtener_caja_en_fecha)
+    const flujoNetoPropio = useMemo(
+        () => Number((resumen.cajaPropia - resumen.salidaPropia - resumen.gananciaRenovacion).toFixed(2)),
+        [resumen.cajaPropia, resumen.salidaPropia, resumen.gananciaRenovacion]
+    );
+
+    const flujoNetoAjeno = useMemo(
+        () => Number((resumen.ajeno - resumen.salidaAjena).toFixed(2)),
+        [resumen.ajeno, resumen.salidaAjena]
     );
 
     const mostrarInyecciones = inyeccionesDia > 0 && categoriaFiltro === 'todos' && cobradorFiltro === 'todos';
     const mostrarArqueoCaja = categoriaFiltro === 'todos' && cobradorFiltro === 'todos' && cajaDisponibleActual !== null;
-    const variacionTotalCaja = Number((flujoNetoRealCaja + (mostrarInyecciones ? inyeccionesDia : 0)).toFixed(2));
-    const cajaFinalDia = mostrarArqueoCaja ? cajaDisponibleActual : null;
+
+    const variacionPropiaCaja = Number((flujoNetoPropio + (mostrarInyecciones ? inyeccionesDia : 0)).toFixed(2));
+    const variacionTotalCaja = Number((variacionPropiaCaja + flujoNetoAjeno).toFixed(2));
+
+    const cajaFinalDia = mostrarArqueoCaja ? cajaDisponibleActual : null; // SQL (solo propio)
     const cajaInicialDia = mostrarArqueoCaja
-        ? (cajaInicialSQL !== null ? cajaInicialSQL : Number((cajaDisponibleActual - variacionTotalCaja).toFixed(2)))
+        ? (cajaInicialSQL !== null ? cajaInicialSQL : Number((cajaDisponibleActual - variacionPropiaCaja).toFixed(2)))
         : null;
-    const cajaFinalCalculada = mostrarArqueoCaja
-        ? Number((cajaInicialDia + variacionTotalCaja).toFixed(2))
+
+    const cajaFinalPropia = mostrarArqueoCaja
+        ? Number((cajaInicialDia + variacionPropiaCaja).toFixed(2))
         : null;
+    const cajaFinalTotal = mostrarArqueoCaja
+        ? Number((cajaFinalPropia + ajenoAcumulado).toFixed(2))
+        : null;
+
+    // La diferencia con SQL se compara solo contra lo propio (evita falsas alertas por capital ajeno)
     const diferenciaArqueo = mostrarArqueoCaja
-        ? Number((cajaFinalDia - cajaFinalCalculada).toFixed(2))
+        ? Number((cajaFinalDia - cajaFinalPropia).toFixed(2))
         : 0;
 
     const cobrosDelDia = useMemo(() => movimientosFiltrados.filter(m => !m.esRenovacion && !m.esSalida), [movimientosFiltrados]);
@@ -221,9 +258,10 @@ export default function CuadreDiario() {
                                     resumen,
                                     desgloseGananciaCobros,
                                     gananciaTotalEnCaja,
-                                    flujoNetoRealCaja,
+                                    flujoNetoRealCaja: flujoNetoPropio,
                                     cajaInicialDia,
                                     cajaFinalDia,
+                                    ajenoAcumulado,
                                     inyeccionesDia,
                                     cobrosDelDia,
                                     salidasDelDia,
@@ -283,9 +321,9 @@ export default function CuadreDiario() {
                         <div className="bg-neutral-900 text-white px-5 py-4 flex items-center justify-between gap-3">
                             <div>
                                 <p className="text-[10px] font-black text-neutral-400 uppercase tracking-widest">
-                                    Caja Inicial • {formatearFechaLatam(fechaSeleccionada)}
+                                    Caja Inicial (Propio) • {formatearFechaLatam(fechaSeleccionada)}
                                 </p>
-                                <p className="text-[11px] text-neutral-400">Saldo con el que abriste la jornada</p>
+                                <p className="text-[11px] text-neutral-400">Saldo propio con el que abriste la jornada</p>
                             </div>
                             <p className="text-2xl font-black tracking-tight shrink-0">
                                 {cargando ? '...' : `$${cajaInicialDia.toFixed(2)}`}
@@ -375,7 +413,7 @@ export default function CuadreDiario() {
                         <div className="flex items-center justify-between gap-3">
                             <div>
                                 <p className="text-[10px] font-black uppercase tracking-widest text-gray-500">
-                                    {mostrarArqueoCaja ? 'Caja Final (según flujo)' : 'Flujo Neto del Día'}
+                                    {mostrarArqueoCaja ? 'Caja Final del Día (Propio + Ajeno)' : 'Flujo Neto del Día'}
                                 </p>
                                 <p className="text-[11px] text-gray-500">
                                     Movimiento neto: <strong className={variacionTotalCaja >= 0 ? 'text-emerald-700' : 'text-rose-700'}>
@@ -383,12 +421,22 @@ export default function CuadreDiario() {
                                     </strong>
                                     {mostrarInyecciones && <> (incluye +${inyeccionesDia.toFixed(2)} iny.)</>}
                                 </p>
+                                {mostrarArqueoCaja && !cargando && ajenoAcumulado > 0 && (
+                                    <p className="text-[11px] font-bold text-blue-700 mt-0.5">
+                                        Propio: ${cajaFinalPropia.toFixed(2)} • Ajeno: ${ajenoAcumulado.toFixed(2)}
+                                    </p>
+                                )}
+                                {!mostrarArqueoCaja && !cargando && (resumen.ajeno > 0 || resumen.salidaAjena > 0) && (
+                                    <p className="text-[11px] font-bold text-blue-700 mt-0.5">
+                                        Propio: {variacionPropiaCaja >= 0 ? '+' : '-'}${Math.abs(variacionPropiaCaja).toFixed(2)} • Ajeno: {flujoNetoAjeno >= 0 ? '+' : '-'}${Math.abs(flujoNetoAjeno).toFixed(2)}
+                                    </p>
+                                )}
                             </div>
                             <p className={`text-2xl font-black shrink-0 ${mostrarArqueoCaja ? 'text-neutral-900' : (variacionTotalCaja >= 0 ? 'text-emerald-700' : 'text-rose-700')}`}>
                                 {cargando
                                     ? '...'
                                     : mostrarArqueoCaja
-                                        ? `$${cajaFinalCalculada.toFixed(2)}`
+                                        ? `$${cajaFinalTotal.toFixed(2)}`
                                         : `${variacionTotalCaja >= 0 ? '+' : '-'}$${Math.abs(variacionTotalCaja).toFixed(2)}`}
                             </p>
                         </div>
@@ -396,7 +444,7 @@ export default function CuadreDiario() {
                         {mostrarArqueoCaja && !cargando && Math.abs(diferenciaArqueo) >= 0.01 && (
                             <div className="bg-amber-50 border border-amber-200 rounded-xl px-3 py-2 flex items-center justify-between gap-2 text-xs">
                                 <span className="font-bold text-amber-900">
-                                    Sistema reporta: <strong>${cajaFinalDia.toFixed(2)}</strong>
+                                    Sistema reporta (propio): <strong>${cajaFinalDia.toFixed(2)}</strong>
                                 </span>
                                 <span className="font-black text-amber-800 shrink-0">
                                     Dif.: {diferenciaArqueo > 0 ? '+' : '-'}${Math.abs(diferenciaArqueo).toFixed(2)}
