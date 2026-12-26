@@ -40,6 +40,7 @@ export default function CuadreDiario() {
     const [inyeccionesDia, setInyeccionesDia] = useState(0);
     const [cajaDisponibleActual, setCajaDisponibleActual] = useState(null);
     const [cajaInicialSQL, setCajaInicialSQL] = useState(null);
+    const [ajenoInicialAcumulado, setAjenoInicialAcumulado] = useState(0);
     const [ajenoAcumulado, setAjenoAcumulado] = useState(0);
 
     const [cargando, setCargando] = useState(() => {
@@ -138,13 +139,21 @@ export default function CuadreDiario() {
                     : null
             );
 
-            const totalCobradoAjeno = (resAjenos?.data || []).reduce((sum, pago) => {
+            let totalCobradoAjenoPrev = 0;
+            let totalCobradoAjeno = 0;
+
+            (resAjenos?.data || []).forEach((pago) => {
                 const fechaPago = pago.fecha_pago_real || pago.fecha_cobro;
-                if (fechaPago && fechaPago <= fechaSeleccionada) {
-                    return sum + Number(pago.monto_recibido || pago.prestamos?.valor_cuota || 0);
+                const monto = Number(pago.monto_recibido || pago.prestamos?.valor_cuota || 0);
+                if (fechaPago && fechaPago <= fechaAnterior) {
+                    totalCobradoAjenoPrev += monto;
                 }
-                return sum;
-            }, 0);
+                if (fechaPago && fechaPago <= fechaSeleccionada) {
+                    totalCobradoAjeno += monto;
+                }
+            });
+
+            setAjenoInicialAcumulado(Number(totalCobradoAjenoPrev.toFixed(2)));
             setAjenoAcumulado(Number(totalCobradoAjeno.toFixed(2)));
         };
 
@@ -212,6 +221,9 @@ export default function CuadreDiario() {
     const cajaInicialDia = mostrarArqueoCaja
         ? (cajaInicialSQL !== null ? cajaInicialSQL : Number((cajaDisponibleActual - variacionPropiaCaja).toFixed(2)))
         : null;
+    const cajaInicialTotal = mostrarArqueoCaja
+        ? Number((cajaInicialDia + ajenoInicialAcumulado).toFixed(2))
+        : null;
 
     const cajaFinalPropia = mostrarArqueoCaja
         ? Number((cajaInicialDia + variacionPropiaCaja).toFixed(2))
@@ -261,6 +273,7 @@ export default function CuadreDiario() {
                                     flujoNetoRealCaja: flujoNetoPropio,
                                     cajaInicialDia,
                                     cajaFinalDia,
+                                    ajenoInicialAcumulado,
                                     ajenoAcumulado,
                                     inyeccionesDia,
                                     cobrosDelDia,
@@ -321,12 +334,17 @@ export default function CuadreDiario() {
                         <div className="bg-neutral-900 text-white px-5 py-4 flex items-center justify-between gap-3">
                             <div>
                                 <p className="text-[10px] font-black text-neutral-400 uppercase tracking-widest">
-                                    Caja Inicial (Propio) • {formatearFechaLatam(fechaSeleccionada)}
+                                    Caja Inicial (Propio + Ajeno) • {formatearFechaLatam(fechaSeleccionada)}
                                 </p>
-                                <p className="text-[11px] text-neutral-400">Saldo propio con el que abriste la jornada</p>
+                                <p className="text-[11px] text-neutral-400">Saldo con el que abriste la jornada</p>
+                                {!cargando && ajenoInicialAcumulado > 0 && (
+                                    <p className="text-[11px] font-bold text-amber-400 mt-0.5">
+                                        Propio: ${cajaInicialDia.toFixed(2)} • Ajeno: ${ajenoInicialAcumulado.toFixed(2)}
+                                    </p>
+                                )}
                             </div>
                             <p className="text-2xl font-black tracking-tight shrink-0">
-                                {cargando ? '...' : `$${cajaInicialDia.toFixed(2)}`}
+                                {cargando ? '...' : `$${cajaInicialTotal.toFixed(2)}`}
                             </p>
                         </div>
                     ) : (
