@@ -74,7 +74,6 @@ export default function NuevoPrestamo() {
         }
     }, [user]);
 
-    // Cargar cálculo de liquidación tanto para diarios (cuota_fija) como para periódicos (mensual_interes)
     useEffect(() => {
         if (!prestamoARenovar) return;
 
@@ -178,7 +177,6 @@ export default function NuevoPrestamo() {
 
     const handleCambiarFechaInicio = (nuevaFecha) => {
         setFechaInicio(nuevaFecha);
-        // Si el usuario elige una fecha pasada (retroactiva), mantenemos la salida de caja en hoy salvo que la haya editado manualmente
         if (!desembolsoEditadoManual && nuevaFecha >= hoyEstandar) {
             setFechaDesembolso(nuevaFecha);
         }
@@ -374,50 +372,52 @@ export default function NuevoPrestamo() {
     };
 
     return (
-        <div className="min-h-screen bg-gray-50 p-4 pb-20 overflow-x-hidden w-full font-sans">
-            <div className="max-w-md mx-auto space-y-6">
-                <div className="flex items-center justify-between mb-2">
+        <div className="min-h-screen bg-gray-50 p-3 pb-20 overflow-x-hidden w-full font-sans">
+            <div className="max-w-md mx-auto space-y-3">
+                {/* Cabecera */}
+                <div className="flex items-center justify-between">
                     <Link to="/dashboard" className="text-neutral-400 hover:text-amber-600 transition flex items-center gap-1 font-bold text-xs uppercase tracking-widest">
                         <svg className="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2.5} d="M10 19l-7-7m0 0l7-7m-7 7h18" /></svg>
                         Volver
                     </Link>
-                    <h1 className="text-xl font-black text-neutral-900 tracking-widest uppercase">
+                    <h1 className="text-lg font-black text-neutral-900 tracking-widest uppercase">
                         {prestamoARenovar ? 'Renovar Préstamo' : 'Nuevo Préstamo'}
                     </h1>
                 </div>
 
+                {/* Resumen renovación */}
                 {infoRenovacion && (
-                    <div className="bg-neutral-900 text-white p-4 rounded-2xl shadow-md border border-amber-500/40 space-y-2.5">
-                        <div className="flex justify-between items-center border-b border-neutral-800 pb-2">
+                    <div className="bg-neutral-900 text-white p-3.5 rounded-2xl shadow-md border border-amber-500/40 space-y-2">
+                        <div className="flex justify-between items-center border-b border-neutral-800 pb-1.5 gap-2">
                             <span className="text-[10px] font-black uppercase tracking-widest text-amber-400">
                                 Liquidación por Renovación
                             </span>
-                            <span className="text-[10px] font-bold text-neutral-400">
+                            <span className="text-[9px] font-bold text-neutral-400 text-right tabular-nums">
                                 {infoRenovacion.esPeriodico
-                                    ? `Cap. inicial $${infoRenovacion.capitalOriginalViejo.toFixed(2)} • Abonado $${infoRenovacion.abonosCapital.toFixed(2)}`
+                                    ? `Cap. $${infoRenovacion.capitalOriginalViejo.toFixed(2)} • Abono $${infoRenovacion.abonosCapital.toFixed(2)}`
                                     : `${infoRenovacion.cuotasPagadasCount} pagadas / ${infoRenovacion.cuotasPendientesCount} pend.`}
                             </span>
                         </div>
                         <div className="grid grid-cols-2 gap-2 text-xs">
-                            <div className="bg-neutral-800/80 p-2.5 rounded-xl">
-                                <span className="block text-[9px] uppercase font-bold text-neutral-400">
-                                    {infoRenovacion.esPeriodico ? 'Capital Pendiente Descontado' : 'Saldo Descontado'}
+                            <div className="bg-neutral-800/80 p-2 rounded-xl">
+                                <span className="block text-[9px] uppercase font-bold text-neutral-400 leading-tight">
+                                    {infoRenovacion.esPeriodico ? 'Cap. Pendiente Desc.' : 'Saldo Descontado'}
                                 </span>
-                                <span className="font-black text-amber-400 text-sm">-${infoRenovacion.saldoDescontado.toFixed(2)}</span>
+                                <span className="font-black text-amber-400 text-sm tabular-nums">-${infoRenovacion.saldoDescontado.toFixed(2)}</span>
                             </div>
-                            <div className="bg-emerald-950/80 border border-emerald-700/40 p-2.5 rounded-xl">
-                                <span className="block text-[9px] uppercase font-bold text-emerald-300">
-                                    {infoRenovacion.esPeriodico ? 'Interés Pagado en Ciclo' : 'Ganancia Liberada'}
+                            <div className="bg-emerald-950/80 border border-emerald-700/40 p-2 rounded-xl">
+                                <span className="block text-[9px] uppercase font-bold text-emerald-300 leading-tight">
+                                    {infoRenovacion.esPeriodico ? 'Interés Pagado' : 'Ganancia Liberada'}
                                 </span>
-                                <span className="font-black text-emerald-400 text-sm">+${infoRenovacion.gananciaLiberada.toFixed(2)}</span>
+                                <span className="font-black text-emerald-400 text-sm tabular-nums">+${infoRenovacion.gananciaLiberada.toFixed(2)}</span>
                             </div>
                         </div>
                         {efectivoNetoEntregar !== null && (
-                            <div className="bg-amber-500/15 border border-amber-500/30 rounded-xl p-2.5 flex justify-between items-center">
-                                <span className="text-[10px] font-black uppercase tracking-wider text-amber-200">
-                                    Efectivo a Entregar en Mano (Sale de Caja):
+                            <div className="bg-amber-500/15 border border-amber-500/30 rounded-xl px-2.5 py-2 flex justify-between items-center gap-2">
+                                <span className="text-[9px] font-black uppercase tracking-wider text-amber-200 leading-tight">
+                                    Efectivo a Entregar (Sale de Caja):
                                 </span>
-                                <span className={`font-black text-base ${efectivoNetoEntregar >= 0 ? 'text-amber-400' : 'text-red-400'}`}>
+                                <span className={`font-black text-sm tabular-nums shrink-0 ${efectivoNetoEntregar >= 0 ? 'text-amber-400' : 'text-red-400'}`}>
                                     ${efectivoNetoEntregar.toFixed(2)}
                                 </span>
                             </div>
@@ -425,19 +425,20 @@ export default function NuevoPrestamo() {
                     </div>
                 )}
 
-                <div className="bg-white p-6 rounded-2xl shadow-sm border border-gray-100 relative overflow-hidden">
+                {/* Formulario compacto */}
+                <div className="bg-white p-4 rounded-2xl shadow-sm border border-gray-100 relative overflow-hidden">
                     <div className="absolute top-0 left-0 w-full h-1 bg-amber-500"></div>
 
-                    <form onSubmit={handleCrearPrestamo} className="space-y-5">
-                        <div className="bg-gray-50 p-3 rounded-xl border border-gray-200">
-                            <label className="block text-[10px] font-black uppercase tracking-widest text-neutral-800 mb-2">Modelo de Préstamo</label>
+                    <form onSubmit={handleCrearPrestamo} className="space-y-3.5">
+                        <div className="bg-gray-50 p-2.5 rounded-xl border border-gray-200">
+                            <label className="block text-[9px] font-black uppercase tracking-widest text-neutral-800 mb-1.5">Modelo de Préstamo</label>
                             <div className="grid grid-cols-2 gap-2">
-                                <label className={`border p-3 rounded-xl text-center text-xs font-black uppercase tracking-wider cursor-pointer transition flex flex-col items-center justify-center gap-1 ${tipoPrestamo === 'cuota_fija' ? 'bg-amber-100 border-amber-400 text-amber-800 shadow-sm' : 'bg-white border-gray-200 text-gray-500 hover:bg-gray-50'}`}>
+                                <label className={`border px-2.5 py-2 rounded-xl text-center text-xs font-black uppercase tracking-wider cursor-pointer transition flex flex-col items-center justify-center leading-tight ${tipoPrestamo === 'cuota_fija' ? 'bg-amber-100 border-amber-400 text-amber-800 shadow-sm' : 'bg-white border-gray-200 text-gray-500 hover:bg-gray-50'}`}>
                                     <input type="radio" name="tipoPrestamo" value="cuota_fija" checked={tipoPrestamo === 'cuota_fija'} onChange={() => handleCambiarTipoPrestamo('cuota_fija')} className="hidden" />
                                     Cuota Fija
-                                    <span className="text-[8px] font-medium normal-case tracking-normal">Sólo Diario (Rigido)</span>
+                                    <span className="text-[8px] font-medium normal-case tracking-normal">Sólo Diario (Rígido)</span>
                                 </label>
-                                <label className={`border p-3 rounded-xl text-center text-xs font-black uppercase tracking-wider cursor-pointer transition flex flex-col items-center justify-center gap-1 ${tipoPrestamo === 'mensual_interes' ? 'bg-amber-100 border-amber-400 text-amber-800 shadow-sm' : 'bg-white border-gray-200 text-gray-500 hover:bg-gray-50'}`}>
+                                <label className={`border px-2.5 py-2 rounded-xl text-center text-xs font-black uppercase tracking-wider cursor-pointer transition flex flex-col items-center justify-center leading-tight ${tipoPrestamo === 'mensual_interes' ? 'bg-amber-100 border-amber-400 text-amber-800 shadow-sm' : 'bg-white border-gray-200 text-gray-500 hover:bg-gray-50'}`}>
                                     <input type="radio" name="tipoPrestamo" value="mensual_interes" checked={tipoPrestamo === 'mensual_interes'} onChange={() => handleCambiarTipoPrestamo('mensual_interes')} className="hidden" />
                                     Interés Abierto
                                     <span className="text-[8px] font-medium normal-case tracking-normal">Capital flexible</span>
@@ -445,9 +446,9 @@ export default function NuevoPrestamo() {
                             </div>
                         </div>
 
-                        <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                        <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
                             <div>
-                                <label className="block text-[10px] font-black uppercase tracking-widest text-gray-500 mb-1">
+                                <label className="block text-[9px] font-black uppercase tracking-widest text-gray-500 mb-0.5">
                                     Fecha de Inicio (Contrato)
                                 </label>
                                 <input
@@ -455,11 +456,11 @@ export default function NuevoPrestamo() {
                                     value={fechaInicio}
                                     onChange={(e) => handleCambiarFechaInicio(e.target.value)}
                                     required
-                                    className="w-full border border-gray-200 rounded-xl p-3 bg-gray-50 outline-none focus:border-amber-500 font-bold text-gray-800 transition"
+                                    className="w-full border border-gray-200 rounded-xl px-2.5 py-2 bg-gray-50 outline-none focus:border-amber-500 font-bold text-xs text-gray-800 transition"
                                 />
                             </div>
                             <div>
-                                <label className="block text-[10px] font-black uppercase tracking-widest text-rose-700 mb-1">
+                                <label className="block text-[9px] font-black uppercase tracking-widest text-rose-700 mb-0.5">
                                     Salida de Caja (Entrega)
                                 </label>
                                 <input
@@ -470,81 +471,77 @@ export default function NuevoPrestamo() {
                                         setDesembolsoEditadoManual(true);
                                     }}
                                     required
-                                    className="w-full border border-rose-200 rounded-xl p-3 bg-rose-50/40 outline-none focus:border-rose-500 font-bold text-gray-800 transition"
+                                    className="w-full border border-rose-200 rounded-xl px-2.5 py-2 bg-rose-50/40 outline-none focus:border-rose-500 font-bold text-xs text-gray-800 transition"
                                 />
                             </div>
                         </div>
 
                         <div>
-                            <label className="block text-[10px] font-black uppercase tracking-widest text-gray-500 mb-1">Cliente</label>
-                            <select value={clienteId} onChange={(e) => setClienteId(e.target.value)} required className="w-full border border-gray-200 rounded-xl p-3 bg-gray-50 outline-none focus:border-amber-500 font-bold text-gray-800 transition">
+                            <label className="block text-[9px] font-black uppercase tracking-widest text-gray-500 mb-0.5">Cliente</label>
+                            <select value={clienteId} onChange={(e) => setClienteId(e.target.value)} required className="w-full border border-gray-200 rounded-xl px-3 py-2.5 bg-gray-50 outline-none focus:border-amber-500 font-bold text-xs sm:text-sm text-gray-800 transition">
                                 <option value="">Seleccione un cliente...</option>
                                 {clientes.map(c => <option key={c.id} value={c.id}>{c.nombre}</option>)}
                             </select>
                         </div>
 
-                        <div className={`grid ${tipoPrestamo === 'cuota_fija' ? 'grid-cols-2' : 'grid-cols-1'} gap-4`}>
+                        <div className={`grid ${tipoPrestamo === 'cuota_fija' ? 'grid-cols-2' : 'grid-cols-1'} gap-2.5`}>
                             <div>
-                                <label className="block text-[10px] font-black uppercase tracking-widest text-gray-500 mb-1">Capital ($)</label>
-                                <input type="number" step="0.01" min="0.01" value={montoCapital} onChange={(e) => setMontoCapital(e.target.value)} className="w-full border border-gray-200 rounded-xl p-3 bg-gray-50 outline-none focus:border-amber-500 font-bold text-gray-800 transition text-center" required placeholder="Ej. 100" />
+                                <label className="block text-[9px] font-black uppercase tracking-widest text-gray-500 mb-0.5">Capital ($)</label>
+                                <input type="number" step="0.01" min="0.01" value={montoCapital} onChange={(e) => setMontoCapital(e.target.value)} className="w-full border border-gray-200 rounded-xl px-3 py-2 bg-gray-50 outline-none focus:border-amber-500 font-bold text-sm text-gray-800 transition text-center tabular-nums" required placeholder="Ej. 100" />
                             </div>
                             {tipoPrestamo === 'cuota_fija' && (
                                 <div>
-                                    <label className="block text-[10px] font-black uppercase tracking-widest text-gray-500 mb-1">Interés Total ($)</label>
-                                    <input type="number" step="0.01" min="0" value={interes} onChange={(e) => setInteres(e.target.value)} className="w-full border border-gray-200 rounded-xl p-3 bg-gray-50 outline-none focus:border-amber-500 font-bold text-gray-800 transition text-center" required placeholder="Ej. 20" />
+                                    <label className="block text-[9px] font-black uppercase tracking-widest text-gray-500 mb-0.5">Interés Total ($)</label>
+                                    <input type="number" step="0.01" min="0" value={interes} onChange={(e) => setInteres(e.target.value)} className="w-full border border-gray-200 rounded-xl px-3 py-2 bg-gray-50 outline-none focus:border-amber-500 font-bold text-sm text-gray-800 transition text-center tabular-nums" required placeholder="Ej. 20" />
                                 </div>
                             )}
                         </div>
 
-                        <div className="bg-purple-50/50 border border-purple-100 p-4 rounded-xl flex items-center justify-between gap-4">
-                            <div>
-                                <h3 className="text-[11px] font-black text-purple-900 uppercase tracking-widest">Terceros</h3>
-                            </div>
-                            <label className="relative inline-flex items-center cursor-pointer flex-shrink-0">
+                        <div className="bg-purple-50/50 border border-purple-100 px-3 py-2 rounded-xl flex items-center justify-between gap-4">
+                            <h3 className="text-[10px] font-black text-purple-900 uppercase tracking-widest">Terceros</h3>
+                            <label className="relative inline-flex items-center cursor-pointer shrink-0">
                                 <input
                                     type="checkbox"
                                     className="sr-only peer"
                                     checked={esCapitalAjeno}
                                     onChange={(e) => setEsCapitalAjeno(e.target.checked)}
                                 />
-                                <div className="w-11 h-6 bg-gray-200 peer-focus:outline-none rounded-full peer peer-checked:after:translate-x-full peer-checked:after:border-white after:content-[''] after:absolute after:top-[2px] after:left-[2px] after:bg-white after:border-gray-300 after:border after:rounded-full after:h-5 after:w-5 after:transition-all peer-checked:bg-purple-600"></div>
+                                <div className="w-10 h-5 bg-gray-200 peer-focus:outline-none rounded-full peer peer-checked:after:translate-x-5 peer-checked:after:border-white after:content-[''] after:absolute after:top-[2px] after:left-[2px] after:bg-white after:border-gray-300 after:border after:rounded-full after:h-4 after:w-4 after:transition-all peer-checked:bg-purple-600"></div>
                             </label>
                         </div>
 
-                        <div className="bg-gray-50/50 border border-gray-100 p-3 rounded-xl space-y-3">
-                            <label className="block text-[10px] font-black uppercase tracking-widest text-gray-500 mb-2">Frecuencia de Cobro</label>
+                        <div className="bg-gray-50/50 border border-gray-100 p-2.5 rounded-xl space-y-2">
+                            <label className="block text-[9px] font-black uppercase tracking-widest text-gray-500">Frecuencia de Cobro</label>
 
                             {tipoPrestamo === 'cuota_fija' ? (
                                 <>
-                                    <div className="grid grid-cols-1 gap-2">
-                                        <label className="border p-2.5 rounded-xl text-center text-[11px] font-black uppercase tracking-wider bg-amber-50 border-amber-400 text-amber-700 shadow-sm cursor-not-allowed">
-                                            DIARIO (Única opción)
-                                        </label>
+                                    <div className="border p-2 rounded-xl text-center text-[10px] font-black uppercase tracking-wider bg-amber-50 border-amber-400 text-amber-700 shadow-sm cursor-not-allowed">
+                                        DIARIO (Única opción)
                                     </div>
                                     <div className="pt-2 border-t border-gray-200">
-                                        <label className="block text-[10px] font-black uppercase tracking-widest text-amber-600 mb-1">Nº de Cuotas (Cantidad de Pagos)</label>
+                                        <label className="block text-[9px] font-black uppercase tracking-widest text-amber-600 mb-0.5">Nº de Cuotas (Cantidad de Pagos)</label>
                                         <input
                                             type="number"
                                             value={numeroCuotas}
                                             readOnly
-                                            className="w-full border border-gray-200 rounded-xl p-2.5 bg-gray-100 font-black text-gray-500 text-center shadow-inner cursor-not-allowed outline-none select-none"
+                                            className="w-full border border-gray-200 rounded-xl p-2 bg-gray-100 font-black text-xs text-gray-500 text-center shadow-inner cursor-not-allowed outline-none select-none tabular-nums"
                                         />
                                     </div>
                                 </>
                             ) : (
                                 <>
-                                    <div className="grid grid-cols-2 md:grid-cols-4 gap-2">
+                                    <div className="grid grid-cols-2 md:grid-cols-4 gap-1.5">
                                         {['semanal', 'quincenal', 'mensual', 'dias'].map(f => (
-                                            <label key={f} className={`border p-2.5 rounded-xl text-center text-[11px] font-black uppercase tracking-wider cursor-pointer transition ${frecuencia === f ? 'bg-amber-50 border-amber-400 text-amber-700 shadow-sm' : 'bg-white border-gray-200 text-gray-400 hover:bg-gray-50'}`}>
+                                            <label key={f} className={`border p-2 rounded-xl text-center text-[10px] font-black uppercase tracking-wider cursor-pointer transition ${frecuencia === f ? 'bg-amber-50 border-amber-400 text-amber-700 shadow-sm' : 'bg-white border-gray-200 text-gray-400 hover:bg-gray-50'}`}>
                                                 <input type="radio" name="frecuencia" value={f} checked={frecuencia === f} onChange={() => setFrecuencia(f)} className="hidden" />
                                                 {f === 'mensual' ? 'Mes a mes' : f === 'dias' ? 'Especial' : f}
                                             </label>
                                         ))}
                                     </div>
                                     {frecuencia === 'dias' && (
-                                        <div className="pt-2 border-t border-gray-200 animate-fade-in">
-                                            <label className="block text-[10px] font-black uppercase tracking-widest text-amber-600 mb-1">El interés se generará cada (Días)</label>
-                                            <input type="number" min="1" value={diasPersonalizados} onChange={(e) => setDiasPersonalizados(e.target.value)} className="w-full border border-amber-200 rounded-xl p-2.5 bg-white outline-none focus:border-amber-500 font-black text-amber-900 transition text-center shadow-inner" required placeholder="Ej. 40" autoFocus />
+                                        <div className="pt-2 border-t border-gray-200">
+                                            <label className="block text-[9px] font-black uppercase tracking-widest text-amber-600 mb-0.5">El interés se generará cada (Días)</label>
+                                            <input type="number" min="1" value={diasPersonalizados} onChange={(e) => setDiasPersonalizados(e.target.value)} className="w-full border border-amber-200 rounded-xl p-2 bg-white outline-none focus:border-amber-500 font-black text-xs text-amber-900 transition text-center shadow-inner tabular-nums" required placeholder="Ej. 40" autoFocus />
                                         </div>
                                     )}
                                 </>
@@ -552,10 +549,10 @@ export default function NuevoPrestamo() {
                         </div>
 
                         <div>
-                            <label className="block text-[10px] font-black uppercase tracking-widest text-gray-500 mb-2">¿Quién cobra este crédito?</label>
+                            <label className="block text-[9px] font-black uppercase tracking-widest text-gray-500 mb-1">¿Quién cobra este crédito?</label>
                             <div className="grid grid-cols-2 gap-2">
                                 {[{ id: 'principal', label: 'Yo' }, { id: 'ayudante', label: 'Ayudante' }].map(c => (
-                                    <label key={c.id} className={`border p-3 rounded-xl text-center text-xs font-black uppercase tracking-wider cursor-pointer transition ${cobrador === c.id ? 'bg-neutral-900 border-neutral-900 text-amber-500 shadow-sm' : 'bg-white border-gray-200 text-gray-400 hover:bg-gray-50'}`}>
+                                    <label key={c.id} className={`border p-2 rounded-xl text-center text-xs font-black uppercase tracking-wider cursor-pointer transition ${cobrador === c.id ? 'bg-neutral-900 border-neutral-900 text-amber-500 shadow-sm' : 'bg-white border-gray-200 text-gray-400 hover:bg-gray-50'}`}>
                                         <input type="radio" name="cobrador" value={c.id} checked={cobrador === c.id} onChange={() => setCobrador(c.id)} className="hidden" />
                                         {c.label}
                                     </label>
@@ -564,23 +561,29 @@ export default function NuevoPrestamo() {
                         </div>
 
                         {montoCapital && (
-                            <div className="bg-amber-50/50 p-4 rounded-xl border border-amber-200 text-center">
+                            <div className="bg-amber-50/50 p-3 rounded-xl border border-amber-200 text-center">
                                 {tipoPrestamo === 'cuota_fija' && interes !== '' ? (
                                     <>
-                                        <p className="text-[10px] text-amber-600 font-black uppercase tracking-widest mb-1">Total a cobrar: ${(parseFloat(montoCapital) + parseFloat(interes || 0)).toFixed(2)}</p>
-                                        <p className="text-xl md:text-2xl text-amber-600 font-black">{numeroCuotas || 0} Pagos de: ${((parseFloat(montoCapital) + parseFloat(interes || 0)) / (parseInt(numeroCuotas, 10) || 1)).toFixed(2)}</p>
+                                        <p className="text-[10px] text-amber-600 font-black uppercase tracking-widest mb-0.5 tabular-nums">
+                                            Total a cobrar: ${(parseFloat(montoCapital) + parseFloat(interes || 0)).toFixed(2)}
+                                        </p>
+                                        <p className="text-lg sm:text-xl text-amber-600 font-black tabular-nums leading-tight">
+                                            {numeroCuotas || 0} Pagos de: ${((parseFloat(montoCapital) + parseFloat(interes || 0)) / (parseInt(numeroCuotas, 10) || 1)).toFixed(2)}
+                                        </p>
                                     </>
                                 ) : tipoPrestamo === 'mensual_interes' ? (
                                     <>
-                                        <p className="text-[10px] text-amber-600 font-black uppercase tracking-widest mb-1">Capital en Préstamo</p>
-                                        <p className="text-2xl text-amber-600 font-black">${parseFloat(montoCapital).toFixed(2)}</p>
-                                        <p className="text-xs text-amber-700 font-bold mt-2 bg-amber-100 inline-block px-3 py-1 rounded-full">Próximo corte: {calcularSiguienteCorte()}</p>
+                                        <p className="text-[9px] text-amber-600 font-black uppercase tracking-widest mb-0.5">Capital en Préstamo</p>
+                                        <p className="text-xl text-amber-600 font-black tabular-nums leading-tight">${parseFloat(montoCapital).toFixed(2)}</p>
+                                        <p className="text-[11px] text-amber-700 font-bold mt-1.5 bg-amber-100 inline-block px-2.5 py-0.5 rounded-full">
+                                            Próximo corte: {calcularSiguienteCorte()}
+                                        </p>
                                     </>
                                 ) : null}
                             </div>
                         )}
 
-                        <button type="submit" disabled={guardando} className="w-full bg-amber-500 text-white p-4 rounded-xl font-black text-sm uppercase tracking-widest hover:bg-amber-600 transition shadow-sm flex justify-center items-center gap-2 mt-2">
+                        <button type="submit" disabled={guardando} className="w-full bg-amber-500 text-white py-3 rounded-xl font-black text-xs sm:text-sm uppercase tracking-widest hover:bg-amber-600 transition shadow-sm flex justify-center items-center gap-2">
                             {guardando ? <div className="w-5 h-5 border-2 border-white border-t-transparent rounded-full animate-spin"></div> : <>Confirmar Préstamo</>}
                         </button>
                     </form>

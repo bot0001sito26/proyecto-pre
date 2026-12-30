@@ -18,25 +18,21 @@ export default function LibretaInteresAbiertoModal({ prestamo, onClose, onFinali
     const [movimientos, setMovimientos] = useState([]);
     const [cargando, setCargando] = useState(true);
 
-    // Formularios de movimientos
     const [montoAccion, setMontoAccion] = useState('');
     const [notaAccion, setNotaAccion] = useState('');
     const [tipoAccion, setTipoAccion] = useState(null);
 
-    // Liquidación / Renovación y Negociación
     const [modoLiquidacion, setModoLiquidacion] = useState(false);
     const [mostrarNegociar, setMostrarNegociar] = useState(false);
     const [nuevoInteres, setNuevoInteres] = useState('');
 
     const [modalConf, setModalConf] = useState({ isOpen: false, titulo: '', mensaje: '', accion: null });
 
-    // Refinanciamiento (Cambio de frecuencia)
     const [editandoParametros, setEditandoParametros] = useState(false);
     const [fechaRefinanciamiento, setFechaRefinanciamiento] = useState('');
     const [nuevaFrecuencia, setNuevaFrecuencia] = useState('');
     const [nuevosDiasEspeciales, setNuevosDiasEspeciales] = useState('');
 
-    // Edición independiente de la fecha de inicio (con el botón de lápiz)
     const [editandoFechaInicio, setEditandoFechaInicio] = useState(false);
     const [fechaInicioTemporal, setFechaInicioTemporal] = useState('');
 
@@ -309,7 +305,6 @@ export default function LibretaInteresAbiertoModal({ prestamo, onClose, onFinali
         setCargando(true);
 
         const movs = [];
-        // Solo registramos abono_capital en cierre definitivo; en renovación el saldo se cruza contra el nuevo préstamo
         if (!esRenovacion && capitalActualEnVivo > 0) {
             movs.push({
                 prestamo_id: prestamoId,
@@ -358,7 +353,6 @@ export default function LibretaInteresAbiertoModal({ prestamo, onClose, onFinali
             return;
         }
 
-        // En renovación: conservamos saldo_pendiente intacto hasta confirmar el nuevo préstamo (igual que los diarios)
         await supabase.from('prestamos').update({
             saldo_pendiente: capitalActualEnVivo
         }).eq('id', prestamoId);
@@ -383,11 +377,11 @@ export default function LibretaInteresAbiertoModal({ prestamo, onClose, onFinali
     return (
         <>
             <div className="fixed inset-0 bg-neutral-950/70 flex items-end md:items-center justify-center p-0 md:p-4 z-50 backdrop-blur-sm transition-opacity">
-                <div className="bg-white w-full max-w-lg rounded-t-2xl md:rounded-2xl h-[90vh] md:h-auto max-h-[90vh] flex flex-col shadow-2xl overflow-hidden">
+                <div className="bg-white w-full max-w-lg rounded-t-2xl md:rounded-2xl h-[92vh] md:h-auto max-h-[92vh] flex flex-col shadow-2xl overflow-hidden">
                     {/* ENCABEZADO */}
-                    <div className={`p-4 text-white flex justify-between items-center ${infoFrecuencia.isPersonalizado ? 'bg-emerald-900 border-b border-emerald-500/30' : 'bg-neutral-900 border-b border-amber-500/30'}`}>
+                    <div className={`px-4 py-3 text-white flex justify-between items-center ${infoFrecuencia.isPersonalizado ? 'bg-emerald-900 border-b border-emerald-500/30' : 'bg-neutral-900 border-b border-amber-500/30'}`}>
                         <div className="flex items-center gap-2">
-                            <span className={`text-xs font-black uppercase tracking-widest flex items-center gap-2 ${infoFrecuencia.isPersonalizado ? 'text-emerald-400' : 'text-amber-500'}`}>
+                            <span className={`text-xs font-black uppercase tracking-widest flex items-center gap-1.5 ${infoFrecuencia.isPersonalizado ? 'text-emerald-400' : 'text-amber-500'}`}>
                                 <svg className="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
                                     <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M9 5H7a2 2 0 00-2 2v12a2 2 0 002 2h10a2 2 0 002-2V7a2 2 0 00-2-2h-2M9 5a2 2 0 002 2h2a2 2 0 002-2M9 5a2 2 0 012-2h2a2 2 0 012 2" />
                                 </svg>
@@ -400,21 +394,21 @@ export default function LibretaInteresAbiertoModal({ prestamo, onClose, onFinali
                             )}
                         </div>
 
-                        <div className="flex gap-4">
+                        <div className="flex items-center gap-2">
                             <button
                                 onClick={() => generarLibretaPDF(prestamo, movimientos, calculos)}
                                 disabled={cargando}
-                                className="text-neutral-400 hover:text-white transition flex items-center gap-1 text-[10px] uppercase font-bold"
+                                className="text-neutral-300 hover:text-white transition flex items-center gap-1 text-[10px] uppercase font-bold bg-white/10 hover:bg-white/20 px-2 py-1 rounded-md"
                                 title="Descargar Estado de Cuenta"
                             >
-                                <svg className="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                                <svg className="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
                                     <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M4 16v1a3 3 0 003 3h10a3 3 0 003-3v-1m-4-4l-4 4m0 0l-4-4m4 4V4" />
                                 </svg>
                                 PDF
                             </button>
 
                             <button onClick={onClose} className="text-neutral-400 hover:text-white transition p-1">
-                                <svg className="w-6 h-6" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                                <svg className="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
                                     <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2.5} d="M6 18L18 6M6 6l12 12" />
                                 </svg>
                             </button>
@@ -422,36 +416,34 @@ export default function LibretaInteresAbiertoModal({ prestamo, onClose, onFinali
                     </div>
 
                     {/* CUERPO */}
-                    <div className="p-4 md:p-6 overflow-y-auto flex-1 bg-amber-50/20 select-none space-y-4">
-                        <div className="border-2 border-neutral-900 bg-white shadow-sm p-4 font-mono relative">
+                    <div className="p-3 md:p-4 overflow-y-auto flex-1 bg-amber-50/20 select-none space-y-3">
+                        <div className="border-2 border-neutral-900 bg-white shadow-sm p-3 font-mono relative">
                             <div className={`absolute top-0 left-0 w-full h-1 ${infoFrecuencia.isPersonalizado ? 'bg-emerald-500' : 'bg-amber-500'}`}></div>
 
-                            <div className="mb-4 text-sm font-bold leading-relaxed text-neutral-700">
-                                {/* Cliente + Botón Ajustes (solo si está activo) */}
-                                <div className="flex justify-between items-center border-b border-neutral-200 border-dashed pb-1 mb-2">
-                                    <div className="flex items-center">
-                                        <span className="w-24 text-neutral-400">Cliente:</span>
+                            <div className="mb-3 text-xs sm:text-sm font-bold leading-snug text-neutral-700 space-y-1">
+                                <div className="flex justify-between items-center border-b border-neutral-200 border-dashed pb-1">
+                                    <div className="flex items-center min-w-0">
+                                        <span className="w-24 text-neutral-400 shrink-0">Cliente:</span>
                                         <span className="truncate">{clientes?.nombre}</span>
                                     </div>
                                     {esActivo && !editandoParametros && (
                                         <button
                                             onClick={() => { setFechaRefinanciamiento(hoyStr); setEditandoParametros(true); }}
-                                            className="text-[9px] bg-amber-100 text-amber-700 px-2 py-1 rounded font-black uppercase hover:bg-amber-200 border border-amber-200 flex items-center gap-1"
+                                            className="text-[9px] bg-amber-100 text-amber-700 px-2 py-0.5 rounded font-black uppercase hover:bg-amber-200 border border-amber-200 flex items-center gap-1 shrink-0"
                                         >
                                             ⚙️ Ajustes
                                         </button>
                                     )}
                                 </div>
 
-                                {/* Panel Ajustes (Solo cambio de frecuencia / refinanciamiento en créditos activos) */}
                                 {esActivo && editandoParametros && (
-                                    <div className="bg-amber-50 border border-amber-200 rounded-lg p-3 mb-3 space-y-3 animate-fade-in">
-                                        <div className="flex flex-col gap-1">
-                                            <label className="text-[10px] font-black uppercase text-amber-800">Nueva Frecuencia (Refinanciar saldo):</label>
+                                    <div className="bg-amber-50 border border-amber-200 rounded-lg p-2.5 my-1.5 space-y-2 font-sans">
+                                        <div className="flex flex-col gap-0.5">
+                                            <label className="text-[9px] font-black uppercase text-amber-800">Nueva Frecuencia (Refinanciar saldo):</label>
                                             <select
                                                 value={nuevaFrecuencia}
                                                 onChange={(e) => setNuevaFrecuencia(e.target.value)}
-                                                className="w-full text-xs font-black bg-white border border-amber-300 rounded p-2 outline-none focus:border-amber-500"
+                                                className="w-full text-xs font-black bg-white border border-amber-300 rounded p-1.5 outline-none focus:border-amber-500"
                                             >
                                                 <option value="dias_7">Semanal (7 Días)</option>
                                                 <option value="dias_15">Quincenal (15 Días)</option>
@@ -461,39 +453,39 @@ export default function LibretaInteresAbiertoModal({ prestamo, onClose, onFinali
                                         </div>
 
                                         {nuevaFrecuencia === 'dias_especial' && (
-                                            <div className="flex flex-col gap-1 animate-fade-in">
-                                                <label className="text-[10px] font-black uppercase text-amber-800">¿Cada cuántos días?</label>
+                                            <div className="flex flex-col gap-0.5">
+                                                <label className="text-[9px] font-black uppercase text-amber-800">¿Cada cuántos días?</label>
                                                 <input
                                                     type="number"
                                                     min="1"
                                                     value={nuevosDiasEspeciales}
                                                     onChange={(e) => setNuevosDiasEspeciales(e.target.value)}
                                                     placeholder="Ej: 40"
-                                                    className="w-full text-xs font-black bg-white border border-amber-300 rounded p-2 outline-none focus:border-amber-500"
+                                                    className="w-full text-xs font-black bg-white border border-amber-300 rounded p-1.5 outline-none focus:border-amber-500"
                                                 />
                                             </div>
                                         )}
 
-                                        <div className="flex flex-col gap-1 pt-2 border-t border-amber-200/50">
-                                            <label className="text-[10px] font-black uppercase text-amber-800">Fecha de inicio del nuevo acuerdo:</label>
+                                        <div className="flex flex-col gap-0.5 pt-1.5 border-t border-amber-200/50">
+                                            <label className="text-[9px] font-black uppercase text-amber-800">Fecha de inicio del nuevo acuerdo:</label>
                                             <input
                                                 type="date"
                                                 value={fechaRefinanciamiento}
                                                 onChange={(e) => setFechaRefinanciamiento(e.target.value)}
-                                                className="w-full text-xs font-black bg-white border border-amber-300 rounded p-2 outline-none focus:border-amber-500"
+                                                className="w-full text-xs font-black bg-white border border-amber-300 rounded p-1.5 outline-none focus:border-amber-500"
                                             />
                                         </div>
 
-                                        <div className="flex gap-2 pt-2 border-t border-amber-200/50">
+                                        <div className="flex gap-2 pt-1">
                                             <button
                                                 onClick={() => setEditandoParametros(false)}
-                                                className="flex-1 bg-white border border-gray-300 text-gray-600 font-black py-2 rounded text-[10px] uppercase tracking-wider hover:bg-gray-50"
+                                                className="flex-1 bg-white border border-gray-300 text-gray-600 font-black py-1.5 rounded text-[10px] uppercase tracking-wider hover:bg-gray-50"
                                             >
                                                 Cancelar
                                             </button>
                                             <button
                                                 onClick={solicitarCambioFrecuencia}
-                                                className="flex-1 bg-amber-500 text-white font-black py-2 rounded text-[10px] uppercase tracking-wider hover:bg-amber-600 shadow-sm"
+                                                className="flex-1 bg-amber-500 text-white font-black py-1.5 rounded text-[10px] uppercase tracking-wider hover:bg-amber-600 shadow-sm"
                                             >
                                                 Refinanciar
                                             </button>
@@ -501,9 +493,8 @@ export default function LibretaInteresAbiertoModal({ prestamo, onClose, onFinali
                                     </div>
                                 )}
 
-                                {/* Inicio (lápiz solo si está activo) y Frecuencia */}
-                                <div className="flex justify-between items-center border-b border-neutral-200 border-dashed pb-1 mb-1">
-                                    <div className="flex items-center gap-2">
+                                <div className="flex justify-between items-center border-b border-neutral-200 border-dashed pb-1">
+                                    <div className="flex items-center gap-1.5">
                                         <span className="w-24 text-neutral-400">Inicio:</span>
                                         {esActivo && editandoFechaInicio ? (
                                             <div className="flex items-center gap-1">
@@ -535,34 +526,33 @@ export default function LibretaInteresAbiertoModal({ prestamo, onClose, onFinali
                                     </div>
                                 </div>
 
-                                <div className="flex border-b border-neutral-200 border-dashed pb-1 mb-1">
+                                <div className="flex border-b border-neutral-200 border-dashed pb-1">
                                     <span className="w-24 text-neutral-400">Frecuencia:</span>
                                     <span className="font-black text-amber-600">{infoFrecuencia.textoFrecuencia}</span>
                                 </div>
 
-                                <div className="flex border-b border-neutral-200 border-dashed pb-1 mb-1 mt-2">
+                                <div className="flex border-b border-neutral-200 border-dashed pb-1 pt-0.5">
                                     <span className="w-24 text-neutral-400">Capital Actual:</span>
-                                    <span className="text-neutral-900 text-base font-black">${capitalActualEnVivo.toFixed(2)}</span>
+                                    <span className="text-neutral-900 text-sm sm:text-base font-black tabular-nums">${capitalActualEnVivo.toFixed(2)}</span>
                                 </div>
-                                <div className="flex border-b border-neutral-200 border-dashed pb-1 mb-1 text-amber-700">
-                                    <span className="w-24 text-neutral-400 font-bold">Int. Mensual (20%):</span>
-                                    <span className="font-black">${interesSugeridoMensual}</span>
+                                <div className="flex border-b border-neutral-200 border-dashed pb-1 text-amber-700">
+                                    <span className="w-24 text-neutral-400 font-bold">Int. Mens. (20%):</span>
+                                    <span className="font-black tabular-nums">${interesSugeridoMensual}</span>
                                 </div>
                                 {infoFrecuencia.cortesPorMes > 1 && (
-                                    <div className="flex border-b border-neutral-200 border-dashed pb-1 mb-1 text-amber-600">
+                                    <div className="flex border-b border-neutral-200 border-dashed pb-1 text-amber-600">
                                         <span className="w-24 text-neutral-400 font-bold">Int. por Corte:</span>
-                                        <span className="font-black">${interesPorCorteSugerido}</span>
+                                        <span className="font-black tabular-nums">${interesPorCorteSugerido}</span>
                                     </div>
                                 )}
                             </div>
 
-                            {/* Resumen Cortes */}
-                            <div className="grid grid-cols-2 gap-2 mb-3">
-                                <div className="bg-gray-100 p-2 rounded-lg border border-gray-200 text-center">
-                                    <span className="block text-[9px] font-black uppercase text-gray-500">Cortes Transcurridos</span>
+                            <div className="grid grid-cols-2 gap-2 mb-2.5">
+                                <div className="bg-gray-100 p-1.5 rounded-lg border border-gray-200 text-center">
+                                    <span className="block text-[9px] font-black uppercase text-gray-500">Cortes Transc.</span>
                                     <span className="text-xs font-black text-gray-800">{cargando ? '...' : `${calculos.cortes} cortes`}</span>
                                 </div>
-                                <div className="bg-gray-100 p-2 rounded-lg border border-gray-200 text-center">
+                                <div className="bg-gray-100 p-1.5 rounded-lg border border-gray-200 text-center">
                                     <span className="block text-[9px] font-black uppercase text-gray-500">Próximo Corte</span>
                                     <span className="text-xs font-black text-gray-800">{cargando ? '...' : calculos.proximoCorte}</span>
                                 </div>
@@ -570,20 +560,19 @@ export default function LibretaInteresAbiertoModal({ prestamo, onClose, onFinali
 
                             <CronogramaCortes mesesAgrupados={calculos.mesesAgrupados} />
 
-                            {/* Caja de Interés Pendiente */}
-                            <div className={`p-3 rounded-xl border mb-4 text-center shadow-inner transition-colors duration-300 ${cargando ? 'bg-gray-50 border-gray-200' : calculos.pendiente > 0 ? 'bg-red-50 border-red-200 text-red-800' : 'bg-green-50 border-green-200 text-green-800'}`}>
-                                <p className="text-[10px] font-black uppercase tracking-widest mb-1">
+                            <div className={`p-2.5 rounded-xl border mb-3 text-center shadow-inner transition-colors duration-300 ${cargando ? 'bg-gray-50 border-gray-200' : calculos.pendiente > 0 ? 'bg-red-50 border-red-200 text-red-800' : 'bg-green-50 border-green-200 text-green-800'}`}>
+                                <p className="text-[9px] font-black uppercase tracking-widest mb-0.5">
                                     {cargando ? 'Calculando...' : calculos.pendiente > 0 ? 'Interés Atrasado (Pendiente)' : 'Interés Pendiente'}
                                 </p>
-                                <p className="text-2xl font-black">${cargando ? '0.00' : calculos.pendiente.toFixed(2)}</p>
+                                <p className="text-xl font-black tabular-nums">${cargando ? '0.00' : calculos.pendiente.toFixed(2)}</p>
 
                                 {esActivo && calculos.pendiente > 0 && !modoLiquidacion && (
-                                    <button onClick={() => setMostrarNegociar(!mostrarNegociar)} className="mt-2 text-[9px] font-black uppercase bg-white/50 px-2 py-1 rounded border border-current hover:bg-white/80">
+                                    <button onClick={() => setMostrarNegociar(!mostrarNegociar)} className="mt-1.5 text-[9px] font-black uppercase bg-white/60 px-2 py-0.5 rounded border border-current hover:bg-white/90">
                                         {mostrarNegociar ? 'Cancelar Negociación' : 'Negociar Deuda'}
                                     </button>
                                 )}
 
-                                <div className="text-[9px] font-bold mt-2 flex justify-center gap-4 text-neutral-600">
+                                <div className="text-[9px] font-bold mt-1.5 flex justify-center gap-3 text-neutral-600 tabular-nums">
                                     <span>Gen: <b className="text-neutral-900">${cargando ? '...' : calculos.generado.toFixed(2)}</b></span>
                                     <span>Pag: <b className="text-neutral-900">${cargando ? '...' : calculos.pagado.toFixed(2)}</b></span>
                                     {calculos.ajustes !== 0 && <span className="text-purple-600">Ajuste: <b>${Math.abs(calculos.ajustes).toFixed(2)}</b></span>}
@@ -591,39 +580,38 @@ export default function LibretaInteresAbiertoModal({ prestamo, onClose, onFinali
                             </div>
 
                             {esActivo && mostrarNegociar && (
-                                <div className="bg-purple-50 p-3 rounded-xl border border-purple-200 mb-4 animate-fade-in">
-                                    <h3 className="text-[10px] font-black uppercase tracking-widest text-purple-700 mb-1">Acuerdo de Pago</h3>
-                                    <p className="text-[9px] text-purple-600 mb-2">Ingresa el <strong>nuevo monto total</strong> que debe pagarte de interés.</p>
+                                <div className="bg-purple-50 p-2.5 rounded-xl border border-purple-200 mb-3 font-sans">
+                                    <h3 className="text-[10px] font-black uppercase tracking-widest text-purple-700 mb-0.5">Acuerdo de Pago</h3>
+                                    <p className="text-[9px] text-purple-600 mb-1.5">Ingresa el <strong>nuevo monto total</strong> que debe pagarte de interés.</p>
                                     <form onSubmit={handleNegociarInteres} className="flex gap-2">
-                                        <input type="number" step="0.01" min="0" required value={nuevoInteres} onChange={(e) => setNuevoInteres(e.target.value)} placeholder="Ej: 50.00" className="flex-1 bg-white border border-purple-300 rounded p-1.5 text-purple-900 text-xs font-bold outline-none" />
+                                        <input type="number" step="0.01" min="0" required value={nuevoInteres} onChange={(e) => setNuevoInteres(e.target.value)} placeholder="Ej: 50.00" className="flex-1 bg-white border border-purple-300 rounded p-1.5 text-purple-900 text-xs font-bold outline-none tabular-nums" />
                                         <button type="submit" disabled={cargando} className="bg-purple-600 text-white px-3 rounded font-black text-[9px] uppercase tracking-wider hover:bg-purple-700">Aplicar</button>
                                     </form>
                                 </div>
                             )}
 
-                            {/* Botones Abono / Pago (solo activos) + Historial */}
-                            <div className="space-y-4">
+                            <div className="space-y-3 font-sans">
                                 {esActivo && (
                                     <>
                                         <div className="grid grid-cols-2 gap-2">
                                             <button
                                                 onClick={() => setTipoAccion('abono_capital')}
                                                 disabled={cargando || modoLiquidacion}
-                                                className={`p-3 rounded-xl font-black text-xs uppercase tracking-wider border transition-all ${tipoAccion === 'abono_capital' ? 'bg-neutral-900 text-amber-500 border-neutral-900' : 'bg-amber-100 text-amber-800 border-amber-300 hover:bg-amber-200 disabled:opacity-50'}`}
+                                                className={`py-2.5 px-2 rounded-xl font-black text-[11px] uppercase tracking-wider border transition-all ${tipoAccion === 'abono_capital' ? 'bg-neutral-900 text-amber-500 border-neutral-900' : 'bg-amber-100 text-amber-800 border-amber-300 hover:bg-amber-200 disabled:opacity-50'}`}
                                             >
                                                 + Abono Capital
                                             </button>
                                             <button
                                                 onClick={() => { setTipoAccion('pago_interes'); if (calculos.pendiente > 0) setMontoAccion(calculos.pendiente.toFixed(2)); }}
                                                 disabled={cargando || modoLiquidacion}
-                                                className={`p-3 rounded-xl font-black text-xs uppercase tracking-wider border transition-all ${tipoAccion === 'pago_interes' ? 'bg-neutral-900 text-amber-500 border-neutral-900' : 'bg-green-100 text-green-800 border-green-300 hover:bg-green-200 disabled:opacity-50'}`}
+                                                className={`py-2.5 px-2 rounded-xl font-black text-[11px] uppercase tracking-wider border transition-all ${tipoAccion === 'pago_interes' ? 'bg-neutral-900 text-amber-500 border-neutral-900' : 'bg-green-100 text-green-800 border-green-300 hover:bg-green-200 disabled:opacity-50'}`}
                                             >
                                                 + Pago Interés
                                             </button>
                                         </div>
 
                                         {tipoAccion && (
-                                            <div className="bg-amber-50 border border-amber-300 rounded-xl p-3 space-y-2 animate-fade-in">
+                                            <div className="bg-amber-50 border border-amber-300 rounded-xl p-2.5 space-y-2">
                                                 <div className="flex justify-between items-center">
                                                     <span className="text-[10px] font-black uppercase tracking-widest text-amber-900">
                                                         Registrar {tipoAccion === 'abono_capital' ? 'Abono a Capital' : 'Pago de Interés'}
@@ -631,8 +619,8 @@ export default function LibretaInteresAbiertoModal({ prestamo, onClose, onFinali
                                                     <button onClick={() => { setTipoAccion(null); setMontoAccion(''); }} className="text-amber-800 font-bold text-xs">✕</button>
                                                 </div>
                                                 <div className="flex gap-2">
-                                                    <input type="number" step="0.01" min="0.01" placeholder="Monto ($)" value={montoAccion} onChange={(e) => setMontoAccion(e.target.value)} className="w-1/2 bg-white border border-amber-200 rounded-lg p-2 text-xs font-bold outline-none focus:border-amber-500" autoFocus />
-                                                    <input type="text" placeholder="Nota opcional..." value={notaAccion} onChange={(e) => setNotaAccion(e.target.value)} className="w-1/2 bg-white border border-amber-200 rounded-lg p-2 text-xs font-medium outline-none focus:border-amber-500" />
+                                                    <input type="number" step="0.01" min="0.01" placeholder="Monto ($)" value={montoAccion} onChange={(e) => setMontoAccion(e.target.value)} className="w-1/2 bg-white border border-amber-200 rounded-lg p-1.5 text-xs font-bold outline-none focus:border-amber-500 tabular-nums" autoFocus />
+                                                    <input type="text" placeholder="Nota opcional..." value={notaAccion} onChange={(e) => setNotaAccion(e.target.value)} className="w-1/2 bg-white border border-amber-200 rounded-lg p-1.5 text-xs font-medium outline-none focus:border-amber-500" />
                                                 </div>
                                                 <button
                                                     onClick={() => {
@@ -640,7 +628,7 @@ export default function LibretaInteresAbiertoModal({ prestamo, onClose, onFinali
                                                         if (isNaN(m) || m <= 0) return alert('Ingresa un monto válido.');
                                                         setModalConf({ isOpen: true, titulo: 'Confirmar Acción', mensaje: `¿Registrar $${m.toFixed(2)}?`, accion: () => ejecutarGuardado(m) });
                                                     }}
-                                                    className="w-full bg-amber-500 text-neutral-950 font-black py-2 rounded-lg text-xs uppercase tracking-wider hover:bg-amber-600 transition"
+                                                    className="w-full bg-amber-500 text-neutral-950 font-black py-2 rounded-lg text-[11px] uppercase tracking-wider hover:bg-amber-600 transition"
                                                 >
                                                     Guardar Movimiento
                                                 </button>
@@ -653,23 +641,22 @@ export default function LibretaInteresAbiertoModal({ prestamo, onClose, onFinali
                             </div>
                         </div>
 
-                        {/* Selector de Cobrador */}
-                        <div className="flex flex-col gap-2 bg-gray-50 p-3 rounded-xl border border-gray-100 mt-2">
-                            <span className="text-[10px] font-black uppercase text-gray-400 tracking-widest text-center">
+                        <div className="flex flex-col gap-1.5 bg-gray-50 p-2.5 rounded-xl border border-gray-100">
+                            <span className="text-[9px] font-black uppercase text-gray-400 tracking-widest text-center">
                                 {esActivo ? '¿Quién cobra este crédito?' : 'Cobrador asignado'}
                             </span>
-                            <div className="flex bg-gray-200 p-1 rounded-lg">
+                            <div className="flex bg-gray-200 p-0.5 rounded-lg">
                                 <button
                                     onClick={() => handleCambiarCobrador('principal')}
                                     disabled={!esActivo}
-                                    className={`flex-1 py-2 text-[10px] font-black uppercase tracking-wider rounded-md transition-all disabled:cursor-not-allowed ${cobradorLocal === 'principal' ? 'bg-neutral-900 text-amber-500 shadow-sm' : 'text-gray-500 hover:text-neutral-800'}`}
+                                    className={`flex-1 py-1.5 text-[10px] font-black uppercase tracking-wider rounded-md transition-all disabled:cursor-not-allowed ${cobradorLocal === 'principal' ? 'bg-neutral-900 text-amber-500 shadow-sm' : 'text-gray-500 hover:text-neutral-800'}`}
                                 >
                                     Yo (Principal)
                                 </button>
                                 <button
                                     onClick={() => handleCambiarCobrador('ayudante')}
                                     disabled={!esActivo}
-                                    className={`flex-1 py-2 text-[10px] font-black uppercase tracking-wider rounded-md transition-all disabled:cursor-not-allowed ${cobradorLocal === 'ayudante' ? 'bg-neutral-900 text-amber-500 shadow-sm' : 'text-gray-500 hover:text-neutral-800'}`}
+                                    className={`flex-1 py-1.5 text-[10px] font-black uppercase tracking-wider rounded-md transition-all disabled:cursor-not-allowed ${cobradorLocal === 'ayudante' ? 'bg-neutral-900 text-amber-500 shadow-sm' : 'text-gray-500 hover:text-neutral-800'}`}
                                 >
                                     Ayudante
                                 </button>
@@ -677,7 +664,6 @@ export default function LibretaInteresAbiertoModal({ prestamo, onClose, onFinali
                         </div>
                     </div>
 
-                    {/* PIE DE MODAL (Renovar / Finalizar) */}
                     <PanelCierreLibreta
                         estado={estado}
                         modoLiquidacion={modoLiquidacion}

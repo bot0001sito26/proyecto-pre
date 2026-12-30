@@ -139,9 +139,6 @@ export default function UnificarPeriodicoModal({ prestamoActual, onClose, onComp
         const gananciaLiberada = elegidos.reduce((s, p) => s + p.gananciaLiberada, 0);
         const porc = parseFloat(porcentajeInteres) || 0;
         const valorCuotaInteres = Number(((saldoPendiente * porc) / 100).toFixed(2));
-
-        // En SQL, cerrar los diarios y abrir el periódico por saldoPendiente
-        // ya descuenta exactamente gananciaLiberada. Si NO se retira efectivo, compensamos con +gananciaLiberada.
         const ajusteInyeccion = retirarGananciaDeCaja ? 0 : Number(gananciaLiberada.toFixed(2));
 
         return {
@@ -186,7 +183,6 @@ export default function UnificarPeriodicoModal({ prestamoActual, onClose, onComp
         const clienteId = prestamoActual.cliente_id || prestamoActual.clientes?.id;
         const esAjeno = resumen.elegidos.some(p => p.es_capital_ajeno);
 
-        // 1. Crear el nuevo préstamo periódico por el saldo unificado
         const { data: nuevoPrestamo, error: errNuevo } = await supabase
             .from('prestamos')
             .insert([{
@@ -213,7 +209,6 @@ export default function UnificarPeriodicoModal({ prestamoActual, onClose, onComp
             return;
         }
 
-        // 2. Generar primer corte en historial_pagos y movimiento inicial en movimientos_mensuales
         await Promise.all([
             supabase.from('historial_pagos').insert([{
                 prestamo_id: nuevoPrestamo.id,
@@ -230,7 +225,6 @@ export default function UnificarPeriodicoModal({ prestamoActual, onClose, onComp
             }])
         ]);
 
-        // 3. Cerrar los préstamos diarios como 'renovado' en la misma fecha contable
         await Promise.all(
             resumen.elegidos.flatMap(p => [
                 supabase
@@ -250,7 +244,6 @@ export default function UnificarPeriodicoModal({ prestamoActual, onClose, onComp
             ])
         );
 
-        // 4. Si NO se retira la ganancia en efectivo, compensar el descuento automático del SQL
         if (!esAjeno && resumen.ajusteInyeccion > 0) {
             await supabase.from('inyecciones_caja').insert([{
                 prestamista_id: prestamistaId,
@@ -268,27 +261,27 @@ export default function UnificarPeriodicoModal({ prestamoActual, onClose, onComp
 
     return (
         <div className="fixed inset-0 bg-neutral-950/75 flex items-end md:items-center justify-center p-0 md:p-4 z-[60] backdrop-blur-sm">
-            <div className="bg-white w-full max-w-md rounded-t-2xl md:rounded-2xl max-h-[90vh] flex flex-col shadow-2xl overflow-hidden">
-                <div className="p-4 bg-neutral-900 text-white flex justify-between items-center border-b border-amber-500/30">
-                    <div>
+            <div className="bg-white w-full max-w-md rounded-t-2xl md:rounded-2xl max-h-[92vh] flex flex-col shadow-2xl overflow-hidden">
+                <div className="px-4 py-3 bg-neutral-900 text-white flex justify-between items-center border-b border-amber-500/30">
+                    <div className="min-w-0">
                         <h2 className="text-xs font-black uppercase tracking-widest text-amber-400">
                             Pasar / Unificar a Periódico
                         </h2>
-                        <p className="text-[11px] text-neutral-300 font-bold">
+                        <p className="text-[11px] text-neutral-300 font-bold truncate">
                             {prestamoActual.clientes?.nombre}
                         </p>
                     </div>
-                    <button onClick={onClose} className="text-neutral-400 hover:text-white p-1">✕</button>
+                    <button onClick={onClose} className="text-neutral-400 hover:text-white p-1 shrink-0">✕</button>
                 </div>
 
-                <div className="p-4 overflow-y-auto space-y-4 text-xs">
+                <div className="p-3.5 overflow-y-auto space-y-3 text-xs">
                     {cargando ? (
-                        <div className="flex justify-center py-8">
+                        <div className="flex justify-center py-6">
                             <div className="w-7 h-7 border-4 border-amber-500 border-t-transparent rounded-full animate-spin" />
                         </div>
                     ) : (
                         <>
-                            <div className="space-y-2">
+                            <div className="space-y-1.5">
                                 <p className="text-[10px] font-black uppercase tracking-widest text-gray-500">
                                     1. Selecciona los diarios a unificar
                                 </p>
@@ -297,18 +290,17 @@ export default function UnificarPeriodicoModal({ prestamoActual, onClose, onComp
                                     return (
                                         <label
                                             key={p.id}
-                                            className={`flex items-center justify-between p-3 rounded-xl border cursor-pointer transition ${checked ? 'bg-amber-50 border-amber-400' : 'bg-gray-50 border-gray-200'
-                                                }`}
+                                            className={`flex items-center justify-between px-3 py-2 rounded-xl border cursor-pointer transition gap-2 ${checked ? 'bg-amber-50 border-amber-400' : 'bg-gray-50 border-gray-200'}`}
                                         >
-                                            <div className="flex items-center gap-2.5">
+                                            <div className="flex items-center gap-2 min-w-0">
                                                 <input
                                                     type="checkbox"
                                                     checked={checked}
                                                     onChange={() => toggleSeleccion(p.id)}
-                                                    className="accent-amber-500 w-4 h-4"
+                                                    className="accent-amber-500 w-4 h-4 shrink-0"
                                                 />
-                                                <div>
-                                                    <p className="font-black text-gray-900">
+                                                <div className="min-w-0">
+                                                    <p className="font-black text-gray-900 truncate tabular-nums">
                                                         Crédito ${p.monto_total} (Cap. ${p.capitalOriginal.toFixed(2)})
                                                     </p>
                                                     <p className="text-[10px] text-gray-500 font-semibold">
@@ -316,8 +308,8 @@ export default function UnificarPeriodicoModal({ prestamoActual, onClose, onComp
                                                     </p>
                                                 </div>
                                             </div>
-                                            <div className="text-right">
-                                                <span className="block font-black text-amber-700">${p.saldoPendiente.toFixed(2)}</span>
+                                            <div className="text-right shrink-0">
+                                                <span className="block font-black text-amber-700 tabular-nums">${p.saldoPendiente.toFixed(2)}</span>
                                                 <span className="block text-[9px] text-gray-400">pendiente</span>
                                             </div>
                                         </label>
@@ -325,7 +317,7 @@ export default function UnificarPeriodicoModal({ prestamoActual, onClose, onComp
                                 })}
                             </div>
 
-                            <div className="bg-neutral-900 text-white rounded-xl p-3 space-y-2">
+                            <div className="bg-neutral-900 text-white rounded-xl p-2.5 space-y-1.5 tabular-nums">
                                 <div className="flex justify-between text-[11px]">
                                     <span className="text-neutral-400">Ya pagó en cuotas:</span>
                                     <span className="font-bold">${resumen.totalPagado.toFixed(2)}</span>
@@ -334,24 +326,24 @@ export default function UnificarPeriodicoModal({ prestamoActual, onClose, onComp
                                     <span className="text-neutral-400">Interés total de los diarios:</span>
                                     <span className="font-bold text-emerald-400">+${resumen.gananciaLiberada.toFixed(2)}</span>
                                 </div>
-                                <div className="flex justify-between text-sm border-t border-neutral-800 pt-2">
+                                <div className="flex justify-between text-sm border-t border-neutral-800 pt-1.5">
                                     <span className="font-black text-amber-400">Nuevo Capital Periódico:</span>
                                     <span className="font-black text-amber-400">${resumen.saldoPendiente.toFixed(2)}</span>
                                 </div>
                             </div>
 
-                            <label className="flex items-start gap-2.5 bg-emerald-50 border border-emerald-200 rounded-xl p-3 cursor-pointer">
+                            <label className="flex items-start gap-2 bg-emerald-50 border border-emerald-200 rounded-xl p-2.5 cursor-pointer">
                                 <input
                                     type="checkbox"
                                     checked={retirarGananciaDeCaja}
                                     onChange={(e) => setRetirarGananciaDeCaja(e.target.checked)}
-                                    className="accent-emerald-600 w-4 h-4 mt-0.5"
+                                    className="accent-emerald-600 w-4 h-4 mt-0.5 shrink-0"
                                 />
                                 <div>
-                                    <p className="font-black text-emerald-900 text-[11px]">
+                                    <p className="font-black text-emerald-900 text-[11px] tabular-nums">
                                         Retirar ganancia de caja hoy (${resumen.gananciaLiberada.toFixed(2)})
                                     </p>
-                                    <p className="text-[10px] text-emerald-700">
+                                    <p className="text-[10px] text-emerald-700 leading-snug">
                                         {retirarGananciaDeCaja
                                             ? 'El sistema descontará esta ganancia de tu caja disponible.'
                                             : 'No sacarás billetes hoy: tu caja disponible se mantendrá igual.'}
@@ -359,41 +351,24 @@ export default function UnificarPeriodicoModal({ prestamoActual, onClose, onComp
                                 </div>
                             </label>
 
-                            <div className="space-y-2.5 border-t border-gray-100 pt-3">
+                            <div className="space-y-2 border-t border-gray-100 pt-2.5">
                                 <p className="text-[10px] font-black uppercase tracking-widest text-gray-500">
                                     2. Configurar nuevo préstamo periódico
                                 </p>
                                 <div className="grid grid-cols-2 gap-2">
                                     <div>
-                                        <label className="block text-[9px] font-black uppercase text-gray-500 mb-1">Fecha Inicio (Corte)</label>
-                                        <input
-                                            type="date"
-                                            value={fechaInicio}
-                                            onChange={(e) => setFechaInicio(e.target.value)}
-                                            className="w-full border border-gray-200 rounded-lg p-2 font-bold bg-gray-50"
-                                        />
+                                        <label className="block text-[9px] font-black uppercase text-gray-500 mb-0.5">Fecha Inicio (Corte)</label>
+                                        <input type="date" value={fechaInicio} onChange={(e) => setFechaInicio(e.target.value)} className="w-full border border-gray-200 rounded-lg px-2 py-1.5 font-bold bg-gray-50 text-xs" />
                                     </div>
                                     <div>
-                                        <label className="block text-[9px] font-black uppercase text-gray-500 mb-1">Fecha Desembolso (Cuadre)</label>
-                                        <input
-                                            type="date"
-                                            value={fechaDesembolso}
-                                            onChange={(e) => setFechaDesembolso(e.target.value)}
-                                            className="w-full border border-gray-200 rounded-lg p-2 font-bold bg-gray-50"
-                                        />
+                                        <label className="block text-[9px] font-black uppercase text-gray-500 mb-0.5">Desembolso (Cuadre)</label>
+                                        <input type="date" value={fechaDesembolso} onChange={(e) => setFechaDesembolso(e.target.value)} className="w-full border border-gray-200 rounded-lg px-2 py-1.5 font-bold bg-gray-50 text-xs" />
                                     </div>
                                 </div>
 
                                 <div>
-                                    <label className="block text-[9px] font-black uppercase text-gray-500 mb-1">Interés (%)</label>
-                                    <input
-                                        type="number"
-                                        min="0"
-                                        step="0.01"
-                                        value={porcentajeInteres}
-                                        onChange={(e) => setPorcentajeInteres(e.target.value)}
-                                        className="w-full border border-gray-200 rounded-lg p-2 font-bold bg-gray-50"
-                                    />
+                                    <label className="block text-[9px] font-black uppercase text-gray-500 mb-0.5">Interés (%)</label>
+                                    <input type="number" min="0" step="0.01" value={porcentajeInteres} onChange={(e) => setPorcentajeInteres(e.target.value)} className="w-full border border-gray-200 rounded-lg px-2.5 py-1.5 font-bold bg-gray-50 text-xs tabular-nums" />
                                 </div>
 
                                 <div className="grid grid-cols-4 gap-1.5">
@@ -402,7 +377,7 @@ export default function UnificarPeriodicoModal({ prestamoActual, onClose, onComp
                                             key={f}
                                             type="button"
                                             onClick={() => setFrecuencia(f)}
-                                            className={`py-2 rounded-lg text-[10px] font-black uppercase border ${frecuencia === f
+                                            className={`py-1.5 rounded-lg text-[10px] font-black uppercase border ${frecuencia === f
                                                 ? 'bg-amber-100 border-amber-400 text-amber-800'
                                                 : 'bg-white border-gray-200 text-gray-500'
                                                 }`}
@@ -419,11 +394,11 @@ export default function UnificarPeriodicoModal({ prestamoActual, onClose, onComp
                                         value={diasPersonalizados}
                                         onChange={(e) => setDiasPersonalizados(e.target.value)}
                                         placeholder="Cada cuántos días"
-                                        className="w-full border border-amber-200 rounded-lg p-2 font-bold text-center"
+                                        className="w-full border border-amber-200 rounded-lg p-1.5 font-bold text-center text-xs tabular-nums"
                                     />
                                 )}
 
-                                <p className="text-[10px] font-bold text-amber-800 bg-amber-50 border border-amber-200 rounded-lg p-2 text-center">
+                                <p className="text-[10px] font-bold text-amber-800 bg-amber-50 border border-amber-200 rounded-lg p-2 text-center tabular-nums">
                                     Cuota de interés: ${resumen.valorCuotaInteres.toFixed(2)} • Primer corte: {calcularFechaCorte()}
                                 </p>
                             </div>
@@ -437,11 +412,11 @@ export default function UnificarPeriodicoModal({ prestamoActual, onClose, onComp
                     )}
                 </div>
 
-                <div className="p-4 border-t border-gray-200 bg-gray-50 flex gap-2">
+                <div className="p-3 border-t border-gray-200 bg-gray-50 flex gap-2">
                     <button
                         type="button"
                         onClick={onClose}
-                        className="flex-1 bg-white border border-gray-300 text-gray-700 font-black py-3 rounded-xl text-[10px] uppercase tracking-wider"
+                        className="flex-1 bg-white border border-gray-300 text-gray-700 font-black py-2.5 rounded-xl text-[10px] uppercase tracking-wider"
                     >
                         Cancelar
                     </button>
@@ -449,7 +424,7 @@ export default function UnificarPeriodicoModal({ prestamoActual, onClose, onComp
                         type="button"
                         disabled={cargando || guardando || resumen.saldoPendiente <= 0}
                         onClick={handleConfirmar}
-                        className="flex-1 bg-amber-500 hover:bg-amber-600 text-neutral-950 font-black py-3 rounded-xl text-[10px] uppercase tracking-wider disabled:opacity-50"
+                        className="flex-1 bg-amber-500 hover:bg-amber-600 text-neutral-950 font-black py-2.5 rounded-xl text-[10px] uppercase tracking-wider disabled:opacity-50"
                     >
                         {guardando ? 'Procesando...' : 'Unificar a Periódico'}
                     </button>

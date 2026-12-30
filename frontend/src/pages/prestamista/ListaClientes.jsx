@@ -13,12 +13,10 @@ export default function ListaClientes() {
     const [guardando, setGuardando] = useState(false);
     const [busqueda, setBusqueda] = useState('');
 
-    // Estados para edición compacta
     const [editandoId, setEditandoId] = useState(null);
     const [editNombre, setEditNombre] = useState('');
     const [editTelefono, setEditTelefono] = useState('');
 
-    // Estado para el modal de confirmación y alertas personalizadas
     const [modalConf, setModalConf] = useState({ isOpen: false, titulo: '', mensaje: '', accion: null, soloAviso: false });
 
     const [clientes, setClientes] = useState(() => {
@@ -80,7 +78,6 @@ export default function ListaClientes() {
 
         setGuardando(true);
 
-        // VALIDACIÓN: Evitar clientes duplicados ignorando mayúsculas/minúsculas
         const { data: existentes } = await supabase
             .from('clientes')
             .select('id')
@@ -129,7 +126,6 @@ export default function ListaClientes() {
         const nombreLimpio = editNombre.trim();
         if (!nombreLimpio) return;
 
-        // VALIDACIÓN: Evitar que lo renombren como alguien que ya existe
         const { data: existentes } = await supabase
             .from('clientes')
             .select('id')
@@ -191,30 +187,31 @@ export default function ListaClientes() {
     const totalPaginas = Math.ceil(totalClientes / ITEMS_POR_PAGINA);
 
     return (
-        <div className="min-h-screen bg-gray-50 p-4 pb-20 overflow-x-hidden w-full font-sans">
-            <div className="max-w-2xl mx-auto space-y-6">
-
-                <div className="flex items-center justify-between mb-2">
+        <div className="min-h-screen bg-gray-50 p-3 pb-20 overflow-x-hidden w-full font-sans">
+            <div className="max-w-2xl mx-auto space-y-3">
+                {/* Cabecera */}
+                <div className="flex items-center justify-between">
                     <Link to="/dashboard" className="text-neutral-400 hover:text-amber-600 transition flex items-center gap-1 font-bold text-xs uppercase tracking-widest">
                         <svg className="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2.5} d="M10 19l-7-7m0 0l7-7m-7 7h18" /></svg>
                         Volver
                     </Link>
-                    <h1 className="text-xl font-black text-neutral-900 tracking-widest uppercase">Mis Clientes</h1>
+                    <h1 className="text-lg font-black text-neutral-900 tracking-widest uppercase">Mis Clientes</h1>
                 </div>
 
-                <div className="bg-white p-5 rounded-2xl shadow-sm border border-gray-100 relative overflow-hidden">
+                {/* Agregar nuevo compacto */}
+                <div className="bg-white p-3.5 rounded-2xl shadow-sm border border-gray-100 relative overflow-hidden">
                     <div className="absolute top-0 left-0 w-full h-1 bg-amber-500"></div>
-                    <h2 className="text-xs font-black uppercase tracking-widest text-neutral-800 mb-4 flex items-center gap-2">
-                        <svg className="w-4 h-4 text-amber-500" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M18 9v3m0 0v3m0-3h3m-3 0h-3m-2-5a4 4 0 11-8 0 4 4 0 018 0zM3 20a6 6 0 0112 0v1H3v-1z" /></svg>
+                    <h2 className="text-[11px] font-black uppercase tracking-widest text-neutral-800 mb-2.5 flex items-center gap-1.5">
+                        <svg className="w-3.5 h-3.5 text-amber-500" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M18 9v3m0 0v3m0-3h3m-3 0h-3m-2-5a4 4 0 11-8 0 4 4 0 018 0zM3 20a6 6 0 0112 0v1H3v-1z" /></svg>
                         Agregar Nuevo
                     </h2>
-                    <form onSubmit={handleCrearCliente} className="flex flex-col md:flex-row gap-3">
+                    <form onSubmit={handleCrearCliente} className="flex flex-col md:flex-row gap-2">
                         <input
                             type="text"
                             placeholder="Nombre (Obligatorio)"
                             value={nombre}
                             onChange={(e) => setNombre(e.target.value)}
-                            className="w-full bg-gray-50 border border-gray-200 rounded-xl p-3 text-sm outline-none text-neutral-800 focus:border-amber-500 placeholder-gray-400 font-medium transition"
+                            className="w-full bg-gray-50 border border-gray-200 rounded-xl px-3 py-2 text-xs sm:text-sm outline-none text-neutral-800 focus:border-amber-500 placeholder-gray-400 font-medium transition"
                             required
                         />
                         <input
@@ -222,44 +219,45 @@ export default function ListaClientes() {
                             placeholder="Teléfono"
                             value={telefono}
                             onChange={(e) => setTelefono(e.target.value)}
-                            className="w-full bg-gray-50 border border-gray-200 rounded-xl p-3 text-sm outline-none text-neutral-800 focus:border-amber-500 placeholder-gray-400 font-medium transition"
+                            className="w-full md:w-44 bg-gray-50 border border-gray-200 rounded-xl px-3 py-2 text-xs sm:text-sm outline-none text-neutral-800 focus:border-amber-500 placeholder-gray-400 font-medium transition"
                         />
-                        <button type="submit" disabled={guardando} className="bg-amber-500 text-white px-6 py-3 rounded-xl font-black uppercase tracking-wider text-xs hover:bg-amber-600 transition whitespace-nowrap shadow-sm shadow-amber-500/30">
+                        <button type="submit" disabled={guardando} className="bg-amber-500 text-white px-5 py-2 rounded-xl font-black uppercase tracking-wider text-xs hover:bg-amber-600 transition whitespace-nowrap shadow-sm shadow-amber-500/30">
                             {guardando ? '...' : 'Guardar'}
                         </button>
                     </form>
                 </div>
 
+                {/* Buscador y listado compacto */}
                 <div className="bg-white rounded-2xl shadow-sm border border-gray-100 overflow-hidden">
-                    <div className="p-4 border-b border-gray-100 bg-gray-50/50 relative">
-                        <svg className="w-5 h-5 absolute left-7 top-1/2 transform -translate-y-1/2 text-gray-400" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M21 21l-6-6m2-5a7 7 0 11-14 0 7 7 0 0114 0z" /></svg>
+                    <div className="p-2.5 border-b border-gray-100 bg-gray-50/50 relative">
+                        <svg className="w-4 h-4 absolute left-5.5 top-1/2 -translate-y-1/2 text-gray-400" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M21 21l-6-6m2-5a7 7 0 11-14 0 7 7 0 0114 0z" /></svg>
                         <input
                             type="text"
                             placeholder="Buscar cliente..."
                             value={busqueda}
                             onChange={(e) => setBusqueda(e.target.value)}
-                            className="w-full bg-white border border-gray-200 rounded-xl pl-10 p-3 text-sm outline-none focus:border-amber-500 font-medium text-gray-700 transition"
+                            className="w-full bg-white border border-gray-200 rounded-xl pl-9 pr-3 py-2 text-xs sm:text-sm outline-none focus:border-amber-500 font-medium text-gray-700 transition"
                         />
                     </div>
 
                     {cargando ? (
-                        <div className="flex justify-center py-8"><div className="w-8 h-8 border-4 border-amber-500 border-t-transparent rounded-full animate-spin"></div></div>
+                        <div className="flex justify-center py-6"><div className="w-7 h-7 border-4 border-amber-500 border-t-transparent rounded-full animate-spin"></div></div>
                     ) : clientes.length === 0 ? (
-                        <p className="p-8 text-center text-sm text-gray-400 font-medium">
+                        <p className="p-6 text-center text-xs sm:text-sm text-gray-400 font-medium">
                             {busqueda ? 'No se encontraron resultados.' : 'No tienes clientes aún.'}
                         </p>
                     ) : (
-                        <ul className="divide-y divide-gray-100 max-h-[60vh] overflow-y-auto">
+                        <ul className="divide-y divide-gray-100 max-h-[62vh] overflow-y-auto">
                             {clientes.map(c => (
-                                <li key={c.id} className="p-3 md:p-4 hover:bg-amber-50/30 transition">
+                                <li key={c.id} className="px-3 py-2 hover:bg-amber-50/30 transition">
                                     {editandoId === c.id ? (
-                                        <div className="space-y-2 w-full">
-                                            <div className="flex flex-col sm:flex-row gap-2">
+                                        <div className="space-y-1.5 w-full">
+                                            <div className="flex flex-col sm:flex-row gap-1.5">
                                                 <input
                                                     type="text"
                                                     value={editNombre}
                                                     onChange={(e) => setEditNombre(e.target.value)}
-                                                    className="w-full bg-white border border-amber-300 rounded-lg p-2 text-sm outline-none font-bold text-gray-800 focus:ring-2 focus:ring-amber-500/20"
+                                                    className="w-full bg-white border border-amber-300 rounded-lg px-2.5 py-1.5 text-xs sm:text-sm outline-none font-bold text-gray-800 focus:ring-2 focus:ring-amber-500/20"
                                                     placeholder="Nombre"
                                                     autoFocus
                                                 />
@@ -268,16 +266,16 @@ export default function ListaClientes() {
                                                     value={editTelefono}
                                                     onChange={(e) => setEditTelefono(e.target.value)}
                                                     placeholder="Teléfono"
-                                                    className="w-full sm:w-40 bg-white border border-amber-300 rounded-lg p-2 text-xs outline-none font-medium text-gray-800 focus:ring-2 focus:ring-amber-500/20"
+                                                    className="w-full sm:w-36 bg-white border border-amber-300 rounded-lg px-2.5 py-1.5 text-xs outline-none font-medium text-gray-800 focus:ring-2 focus:ring-amber-500/20"
                                                 />
                                             </div>
-                                            <div className="flex justify-end gap-2 pt-1">
-                                                <button onClick={() => setEditandoId(null)} className="px-3 py-1.5 text-xs font-bold text-red-600 bg-red-50 rounded-lg hover:bg-red-100 transition flex items-center gap-1">
-                                                    <svg className="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2.5} d="M6 18L18 6M6 6l12 12" /></svg>
+                                            <div className="flex justify-end gap-1.5">
+                                                <button onClick={() => setEditandoId(null)} className="px-2.5 py-1 text-[11px] font-bold text-red-600 bg-red-50 rounded-lg hover:bg-red-100 transition flex items-center gap-1">
+                                                    <svg className="w-3.5 h-3.5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2.5} d="M6 18L18 6M6 6l12 12" /></svg>
                                                     Cancelar
                                                 </button>
-                                                <button onClick={() => solicitarGuardarEdicion(c.id)} className="px-3 py-1.5 text-xs font-bold text-white bg-green-600 rounded-lg hover:bg-green-700 transition flex items-center gap-1 shadow-sm">
-                                                    <svg className="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2.5} d="M5 13l4 4L19 7" /></svg>
+                                                <button onClick={() => solicitarGuardarEdicion(c.id)} className="px-2.5 py-1 text-[11px] font-bold text-white bg-green-600 rounded-lg hover:bg-green-700 transition flex items-center gap-1 shadow-sm">
+                                                    <svg className="w-3.5 h-3.5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2.5} d="M5 13l4 4L19 7" /></svg>
                                                     Guardar
                                                 </button>
                                             </div>
@@ -285,16 +283,16 @@ export default function ListaClientes() {
                                     ) : (
                                         <div className="flex items-center justify-between gap-2">
                                             <div className="flex-1 min-w-0">
-                                                <p className="font-bold text-gray-800 text-sm md:text-base truncate">{c.nombre}</p>
+                                                <p className="font-bold text-gray-800 text-sm truncate leading-tight">{c.nombre}</p>
                                                 {c.telefono && (
-                                                    <p className="text-[11px] font-bold text-gray-400 mt-0.5 flex items-center gap-1">
-                                                        <svg className="w-3 h-3" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M3 5a2 2 0 012-2h3.28a1 1 0 01.948.684l1.498 4.493a1 1 0 01-.502 1.21l-2.257 1.13a11.042 11.042 0 005.516 5.516l1.13-2.257a1 1 0 011.21-.502l4.493 1.498a1 1 0 01.684.949V19a2 2 0 01-2 2h-1C9.716 21 3 14.284 3 6V5z" /></svg>
+                                                    <p className="text-[10px] font-bold text-gray-400 mt-0.5 flex items-center gap-1 leading-tight">
+                                                        <svg className="w-2.5 h-2.5 shrink-0" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M3 5a2 2 0 012-2h3.28a1 1 0 01.948.684l1.498 4.493a1 1 0 01-.502 1.21l-2.257 1.13a11.042 11.042 0 005.516 5.516l1.13-2.257a1 1 0 011.21-.502l4.493 1.498a1 1 0 01.684.949V19a2 2 0 01-2 2h-1C9.716 21 3 14.284 3 6V5z" /></svg>
                                                         {c.telefono}
                                                     </p>
                                                 )}
                                             </div>
-                                            <button onClick={() => iniciarEdicion(c)} className="text-gray-400 hover:text-amber-500 transition p-2 bg-gray-50 hover:bg-amber-50 rounded-lg shrink-0" title="Editar Cliente">
-                                                <svg className="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2.5} d="M15.232 5.232l3.536 3.536m-2.036-5.036a2.5 2.5 0 113.536 3.536L6.5 21.036H3v-3.572L16.732 3.732z" /></svg>
+                                            <button onClick={() => iniciarEdicion(c)} className="text-gray-400 hover:text-amber-500 transition p-1.5 bg-gray-50 hover:bg-amber-50 rounded-lg shrink-0" title="Editar Cliente">
+                                                <svg className="w-3.5 h-3.5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2.5} d="M15.232 5.232l3.536 3.536m-2.036-5.036a2.5 2.5 0 113.536 3.536L6.5 21.036H3v-3.572L16.732 3.732z" /></svg>
                                             </button>
                                         </div>
                                     )}
@@ -305,11 +303,11 @@ export default function ListaClientes() {
                 </div>
 
                 {totalPaginas > 1 && (
-                    <div className="flex items-center justify-between bg-white p-3 rounded-2xl shadow-sm border border-gray-100">
+                    <div className="flex items-center justify-between bg-white px-3 py-2 rounded-2xl shadow-sm border border-gray-100">
                         <button
                             onClick={() => setPagina(p => Math.max(1, p - 1))}
                             disabled={pagina === 1 || cargando}
-                            className="text-[10px] font-black uppercase tracking-widest px-4 py-2 bg-gray-100 text-gray-600 rounded-lg hover:bg-gray-200 disabled:opacity-50 disabled:cursor-not-allowed transition"
+                            className="text-[10px] font-black uppercase tracking-widest px-3 py-1.5 bg-gray-100 text-gray-600 rounded-lg hover:bg-gray-200 disabled:opacity-50 disabled:cursor-not-allowed transition"
                         >
                             Anterior
                         </button>
@@ -319,7 +317,7 @@ export default function ListaClientes() {
                         <button
                             onClick={() => setPagina(p => Math.min(totalPaginas, p + 1))}
                             disabled={pagina === totalPaginas || cargando}
-                            className="text-[10px] font-black uppercase tracking-widest px-4 py-2 bg-gray-100 text-gray-600 rounded-lg hover:bg-gray-200 disabled:opacity-50 disabled:cursor-not-allowed transition"
+                            className="text-[10px] font-black uppercase tracking-widest px-3 py-1.5 bg-gray-100 text-gray-600 rounded-lg hover:bg-gray-200 disabled:opacity-50 disabled:cursor-not-allowed transition"
                         >
                             Siguiente
                         </button>
@@ -327,7 +325,6 @@ export default function ListaClientes() {
                 )}
             </div>
 
-            {/* Custom ConfirmModal (Soporta confirmaciones y avisos de error/duplicados) */}
             <ConfirmModal
                 isOpen={modalConf.isOpen}
                 titulo={modalConf.titulo}
