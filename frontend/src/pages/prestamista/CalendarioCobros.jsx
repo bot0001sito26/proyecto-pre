@@ -382,38 +382,38 @@ export default function CalendarioCobros() {
     };
 
     return (
-        <div className="min-h-screen bg-gray-50 p-4 md:p-6 pb-24 overflow-x-hidden w-full font-sans">
-            <div className="max-w-3xl mx-auto space-y-4">
+        <div className="min-h-screen bg-gray-50 p-3.5 pb-20 overflow-x-hidden w-full font-sans">
+            <div className="max-w-2xl mx-auto space-y-3.5">
 
                 <div className="flex items-center justify-between">
-                    <Link to="/dashboard" className="text-neutral-400 hover:text-amber-600 transition flex items-center gap-1.5 font-bold text-xs sm:text-sm uppercase tracking-widest">
-                        <svg className="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2.5} d="M10 19l-7-7m0 0l7-7m-7 7h18" /></svg>
+                    <Link to="/dashboard" className="text-neutral-400 hover:text-amber-600 transition flex items-center gap-1 font-bold text-xs uppercase tracking-widest">
+                        <svg className="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2.5} d="M10 19l-7-7m0 0l7-7m-7 7h18" /></svg>
                         Volver
                     </Link>
-                    <h1 className="text-xl font-black text-neutral-900 tracking-widest uppercase">Ruta Diaria</h1>
+                    <h1 className="text-lg font-black text-neutral-900 tracking-widest uppercase">Ruta Diaria</h1>
                 </div>
 
-                {/* Panel de filtros y resumen tamaño cómodo */}
-                <div className="bg-white p-5 rounded-2xl shadow-sm border border-gray-100 relative overflow-hidden">
-                    <div className="absolute top-0 left-0 w-1.5 h-full bg-amber-500"></div>
+                {/* Panel de filtros y resumen tamaño medio */}
+                <div className="bg-white p-4 rounded-2xl shadow-sm border border-gray-100 relative overflow-hidden">
+                    <div className="absolute top-0 left-0 w-1 h-full bg-amber-500"></div>
 
-                    <div className="flex flex-col gap-3 mb-4">
-                        <select value={cobradorActivo} onChange={(e) => setCobradorActivo(e.target.value)} className="w-full bg-gray-50 border border-gray-200 text-gray-800 rounded-xl px-4 py-3 outline-none font-bold text-sm focus:border-amber-500 transition">
+                    <div className="flex flex-col gap-2.5 mb-3">
+                        <select value={cobradorActivo} onChange={(e) => setCobradorActivo(e.target.value)} className="w-full bg-gray-50 border border-gray-200 text-gray-800 rounded-xl px-3.5 py-2.5 outline-none font-bold text-sm focus:border-amber-500 transition">
                             <option value="todos">Ver Ruta Completa (Yo + Ayudante)</option>
                             <option value="principal">Solo Mis Cobros</option>
                             <option value="ayudante">Solo Cobros del Ayudante</option>
                         </select>
 
-                        <div className="flex gap-2.5">
-                            <input type="date" value={fecha} onChange={(e) => setFecha(e.target.value)} className="w-full bg-gray-50 border border-gray-200 text-gray-800 rounded-xl px-4 py-3 outline-none font-bold text-sm focus:border-amber-500 transition" />
-                            <button onClick={descargarPDF} className="bg-white border border-gray-200 hover:bg-gray-50 text-gray-700 px-4 rounded-xl font-bold text-xs flex items-center justify-center transition-colors shadow-sm gap-1.5 shrink-0">
+                        <div className="flex gap-2">
+                            <input type="date" value={fecha} onChange={(e) => setFecha(e.target.value)} className="w-full bg-gray-50 border border-gray-200 text-gray-800 rounded-xl px-3.5 py-2.5 outline-none font-bold text-sm focus:border-amber-500 transition" />
+                            <button onClick={descargarPDF} className="bg-white border border-gray-200 hover:bg-gray-50 text-gray-700 px-3.5 rounded-xl font-bold text-xs flex items-center justify-center transition-colors shadow-sm gap-1.5 shrink-0">
                                 <svg className="w-4 h-4 text-amber-500" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M12 10v6m0 0l-3-3m3 3l3-3m2 8H7a2 2 0 01-2-2V5a2 2 0 012-2h5.586a1 1 0 01.707.293l5.414 5.414a1 1 0 01.293.707V19a2 2 0 01-2 2z" /></svg>
                                 PDF
                             </button>
                         </div>
 
                         <div className="relative">
-                            <svg className="w-4 h-4 text-gray-400 absolute left-3.5 top-1/2 -translate-y-1/2 pointer-events-none" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                            <svg className="w-4 h-4 text-gray-400 absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" fill="none" stroke="currentColor" viewBox="0 0 24 24">
                                 <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M21 21l-4.35-4.35M17 11A6 6 0 115 11a6 6 0 0112 0z" />
                             </svg>
                             <input
@@ -421,88 +421,88 @@ export default function CalendarioCobros() {
                                 value={busqueda}
                                 onChange={(e) => setBusqueda(e.target.value)}
                                 placeholder="Buscar cliente en la ruta..."
-                                className="w-full bg-gray-50/80 border border-gray-200/80 text-gray-800 placeholder-gray-400 rounded-xl pl-10 pr-9 py-2.5 text-sm font-semibold outline-none focus:bg-white focus:border-amber-500 transition"
+                                className="w-full bg-gray-50/80 border border-gray-200/80 text-gray-800 placeholder-gray-400 rounded-xl pl-9 pr-8 py-2 text-xs sm:text-sm font-semibold outline-none focus:bg-white focus:border-amber-500 transition"
                             />
                             {busqueda && (
-                                <button type="button" onClick={() => setBusqueda('')} aria-label="Limpiar búsqueda" className="absolute right-3 top-1/2 -translate-y-1/2 text-gray-400 hover:text-gray-700 text-xs font-black p-1">✕</button>
+                                <button type="button" onClick={() => setBusqueda('')} aria-label="Limpiar búsqueda" className="absolute right-2.5 top-1/2 -translate-y-1/2 text-gray-400 hover:text-gray-700 text-xs font-black p-1">✕</button>
                             )}
                         </div>
                     </div>
 
-                    <div className="flex justify-between items-end border-t border-gray-100 pt-3">
+                    <div className="flex justify-between items-end border-t border-gray-100 pt-2.5">
                         <div>
-                            <p className="text-gray-400 font-bold uppercase text-[10px] tracking-widest">Esperado Hoy</p>
-                            <p className="font-black text-2xl text-neutral-800 tabular-nums leading-tight">${totalEsperado.toFixed(2)}</p>
+                            <p className="text-gray-400 font-bold uppercase text-[9px] tracking-widest">Esperado Hoy</p>
+                            <p className="font-black text-xl text-neutral-800 tabular-nums leading-tight">${totalEsperado.toFixed(2)}</p>
                         </div>
                         <div className="text-right">
-                            <p className="text-amber-500 font-bold uppercase text-[10px] tracking-widest">Cobrado Hoy</p>
-                            <p className="font-black text-2xl text-amber-500 tabular-nums leading-tight">${totalCobrado.toFixed(2)}</p>
+                            <p className="text-amber-500 font-bold uppercase text-[9px] tracking-widest">Cobrado Hoy</p>
+                            <p className="font-black text-xl text-amber-500 tabular-nums leading-tight">${totalCobrado.toFixed(2)}</p>
                         </div>
                     </div>
 
-                    <div className="mt-3 border-t border-gray-100 divide-y divide-gray-100 text-sm">
-                        <div className="py-2.5 flex items-center justify-between gap-2">
+                    <div className="mt-2.5 border-t border-gray-100 divide-y divide-gray-100 text-xs sm:text-sm">
+                        <div className="py-2 flex items-center justify-between gap-2">
                             <div className="min-w-0">
-                                <p className="font-bold text-neutral-800 flex items-center gap-2">
-                                    <span className="w-2.5 h-2.5 rounded-full bg-blue-500 shrink-0" />
+                                <p className="font-bold text-neutral-800 flex items-center gap-1.5">
+                                    <span className="w-2 h-2 rounded-full bg-blue-500 shrink-0" />
                                     Meter a Caja
                                 </p>
-                                <p className="text-xs text-gray-500 pl-4.5 truncate">
+                                <p className="text-[11px] text-gray-500 pl-3.5 truncate">
                                     {totalCapitalAjenoHoy > 0
                                         ? `Propio: $${totalCajaPropiaHoy.toFixed(2)} • Ajeno: $${totalCapitalAjenoHoy.toFixed(2)}`
                                         : 'De lo cobrado hoy'}
                                 </p>
                             </div>
-                            <span className="font-black text-base text-blue-800 tabular-nums shrink-0">
+                            <span className="font-black text-sm text-blue-800 tabular-nums shrink-0">
                                 ${totalCajaHoy.toFixed(2)}
                             </span>
                         </div>
 
-                        <div className="py-2.5 flex items-center justify-between gap-2">
+                        <div className="py-2 flex items-center justify-between gap-2">
                             <div className="min-w-0">
-                                <p className="font-bold text-neutral-800 flex items-center gap-2">
-                                    <span className="w-2.5 h-2.5 rounded-full bg-emerald-500 shrink-0" />
+                                <p className="font-bold text-neutral-800 flex items-center gap-1.5">
+                                    <span className="w-2 h-2 rounded-full bg-emerald-500 shrink-0" />
                                     Ganancia Cobros
                                 </p>
-                                <p className="text-xs text-gray-500 pl-4.5">Propia de lo cobrado hoy</p>
+                                <p className="text-[11px] text-gray-500 pl-3.5">Propia de lo cobrado hoy</p>
                             </div>
-                            <span className="font-black text-base text-emerald-700 tabular-nums shrink-0">
+                            <span className="font-black text-sm text-emerald-700 tabular-nums shrink-0">
                                 +${totalGananciaHoy.toFixed(2)}
                             </span>
                         </div>
 
                         {totalGananciaRenovacionesHoy > 0 && (
-                            <div className="py-2.5 flex items-center justify-between gap-2">
+                            <div className="py-2 flex items-center justify-between gap-2">
                                 <div className="min-w-0">
-                                    <p className="font-bold text-neutral-800 flex items-center gap-2">
-                                        <span className="w-2.5 h-2.5 rounded-full bg-amber-500 shrink-0" />
+                                    <p className="font-bold text-neutral-800 flex items-center gap-1.5">
+                                        <span className="w-2 h-2 rounded-full bg-amber-500 shrink-0" />
                                         Sacar de Caja (Renovaciones)
                                     </p>
-                                    <p className="text-xs text-gray-500 pl-4.5">
+                                    <p className="text-[11px] text-gray-500 pl-3.5">
                                         Utilidad retenida • Total propia día: <strong className="text-neutral-700">+${(totalGananciaHoy + totalGananciaRenovacionesHoy).toFixed(2)}</strong>
                                     </p>
                                 </div>
-                                <span className="font-black text-base text-amber-700 tabular-nums shrink-0">
+                                <span className="font-black text-sm text-amber-700 tabular-nums shrink-0">
                                     +${totalGananciaRenovacionesHoy.toFixed(2)}
                                 </span>
                             </div>
                         )}
 
                         {totalGananciaAjenaDia > 0 && (
-                            <div className="py-2.5 flex items-center justify-between gap-2">
+                            <div className="py-2 flex items-center justify-between gap-2">
                                 <div className="min-w-0">
-                                    <p className="font-bold text-neutral-800 flex items-center gap-2">
-                                        <span className="w-2.5 h-2.5 rounded-full bg-purple-500 shrink-0" />
+                                    <p className="font-bold text-neutral-800 flex items-center gap-1.5">
+                                        <span className="w-2 h-2 rounded-full bg-purple-500 shrink-0" />
                                         Ganancia Ajena (Dueño)
                                     </p>
-                                    <p className="text-xs text-gray-500 pl-4.5">
+                                    <p className="text-[11px] text-gray-500 pl-3.5">
                                         {[
                                             totalGananciaAjenaCobrosHoy > 0 ? `Cobros: +$${totalGananciaAjenaCobrosHoy.toFixed(2)}` : null,
                                             totalGananciaRenovacionesAjenasHoy > 0 ? `Renov.: +$${totalGananciaRenovacionesAjenasHoy.toFixed(2)}` : null
                                         ].filter(Boolean).join(' • ')}
                                     </p>
                                 </div>
-                                <span className="font-black text-base text-purple-700 tabular-nums shrink-0">
+                                <span className="font-black text-sm text-purple-700 tabular-nums shrink-0">
                                     +${totalGananciaAjenaDia.toFixed(2)}
                                 </span>
                             </div>
@@ -510,30 +510,30 @@ export default function CalendarioCobros() {
                     </div>
                 </div>
 
-                {/* Lista de clientes tamaño cómodo */}
-                <div className="space-y-3.5">
+                {/* Lista de clientes tamaño medio */}
+                <div className="space-y-3">
                     {cargando ? (
-                        <div className="flex justify-center py-10"><div className="w-8 h-8 border-4 border-amber-500 border-t-transparent rounded-full animate-spin"></div></div>
+                        <div className="flex justify-center py-9"><div className="w-7 h-7 border-4 border-amber-500 border-t-transparent rounded-full animate-spin"></div></div>
                     ) : clientesFiltrados.length === 0 ? (
-                        <div className="bg-white p-8 rounded-2xl shadow-sm border border-gray-100 text-center">
+                        <div className="bg-white p-7 rounded-2xl shadow-sm border border-gray-100 text-center">
                             <p className="text-gray-400 text-sm font-medium">{busqueda ? `No se encontró ningún cliente para "${busqueda}".` : 'No hay cobros diarios para esta fecha.'}</p>
                         </div>
                     ) : (
                         clientesFiltrados.map((item) => (
-                            <div key={item.cliente.id} className={`bg-white p-4 rounded-2xl shadow-sm border-l-4 transition-all hover:shadow-md ${item.estadoGlobal === 'pagado' ? 'border-l-green-500 opacity-85' :
+                            <div key={item.cliente.id} className={`bg-white p-3.5 rounded-2xl shadow-sm border-l-4 transition-all hover:shadow-md ${item.estadoGlobal === 'pagado' ? 'border-l-green-500 opacity-85' :
                                 item.estadoGlobal === 'no_pago' ? 'border-l-red-500' :
                                     item.estadoGlobal === 'al_dia' ? 'border-l-blue-400 opacity-90' :
                                         'border-l-amber-400'
                                 }`}>
-                                <div className="flex justify-between items-start gap-2 mb-3">
+                                <div className="flex justify-between items-start gap-2 mb-2.5">
                                     <div className="min-w-0">
-                                        <h2 className={`font-bold text-lg leading-tight truncate ${item.tieneCapitalAjeno ? 'text-purple-800' : 'text-gray-800'}`}>{item.cliente.nombre}</h2>
-                                        <p className="text-xs font-bold text-gray-400 flex items-center gap-1 mt-1">
-                                            <svg className="w-3.5 h-3.5 shrink-0" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M3 5a2 2 0 012-2h3.28a1 1 0 01.948.684l1.498 4.493a1 1 0 01-.502 1.21l-2.257 1.13a11.042 11.042 0 005.516 5.516l1.13-2.257a1 1 0 011.21-.502l4.493 1.498a1 1 0 01.684.949V19a2 2 0 01-2 2h-1C9.716 21 3 14.284 3 6V5z" /></svg>
+                                        <h2 className={`font-bold text-base leading-tight truncate ${item.tieneCapitalAjeno ? 'text-purple-800' : 'text-gray-800'}`}>{item.cliente.nombre}</h2>
+                                        <p className="text-xs font-bold text-gray-400 flex items-center gap-1 mt-0.5">
+                                            <svg className="w-3 h-3 shrink-0" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M3 5a2 2 0 012-2h3.28a1 1 0 01.948.684l1.498 4.493a1 1 0 01-.502 1.21l-2.257 1.13a11.042 11.042 0 005.516 5.516l1.13-2.257a1 1 0 011.21-.502l4.493 1.498a1 1 0 01.684.949V19a2 2 0 01-2 2h-1C9.716 21 3 14.284 3 6V5z" /></svg>
                                             {item.cliente.telefono || 'Sin número'}
                                         </p>
                                     </div>
-                                    <span className={`text-[10px] font-black uppercase tracking-wider px-2.5 py-1 rounded-md shrink-0 ${item.estadoGlobal === 'pagado' ? 'bg-green-50 text-green-600 border border-green-200' :
+                                    <span className={`text-[9px] font-black uppercase tracking-wider px-2 py-0.5 rounded-md shrink-0 ${item.estadoGlobal === 'pagado' ? 'bg-green-50 text-green-600 border border-green-200' :
                                         item.estadoGlobal === 'no_pago' ? 'bg-red-50 text-red-600 border border-red-200' :
                                             item.estadoGlobal === 'al_dia' ? 'bg-blue-50 text-blue-600 border border-blue-200' :
                                                 'bg-amber-50 text-amber-600 border border-amber-200'
@@ -542,40 +542,40 @@ export default function CalendarioCobros() {
                                     </span>
                                 </div>
 
-                                <div className="space-y-2 border-t border-gray-100 pt-3">
+                                <div className="space-y-2 border-t border-gray-100 pt-2.5">
                                     {item.listaPrestamos.map(p => (
-                                        <div key={p.prestamoInfo.id} className="flex justify-between items-center gap-3 bg-gray-50/70 p-3 rounded-xl border border-gray-100">
+                                        <div key={p.prestamoInfo.id} className="flex justify-between items-center gap-2.5 bg-gray-50/70 p-2.5 rounded-xl border border-gray-100">
                                             <div className="flex flex-col min-w-0">
                                                 <div className="flex items-center gap-1.5 flex-wrap">
-                                                    <span className="text-sm font-black text-gray-700">Crédito ${p.prestamoInfo.monto_total}</span>
-                                                    <span className="text-xs font-bold text-gray-500">• Cuota: ${p.prestamoInfo.valor_cuota}</span>
+                                                    <span className="text-xs sm:text-sm font-black text-gray-700">Crédito ${p.prestamoInfo.monto_total}</span>
+                                                    <span className="text-[11px] font-bold text-gray-500">• Cuota: ${p.prestamoInfo.valor_cuota}</span>
                                                     {p.prestamoInfo.estado !== 'activo' && (
-                                                        <span className="text-[9px] font-black uppercase bg-neutral-200 text-neutral-700 px-2 py-0.5 rounded">
+                                                        <span className="text-[8px] font-black uppercase bg-neutral-200 text-neutral-700 px-1.5 py-0.5 rounded">
                                                             {p.prestamoInfo.estado === 'renovado' ? 'Renovado' : 'Finalizado'}
                                                         </span>
                                                     )}
                                                     {p.prestamoInfo.cobrador === 'ayudante' && (
-                                                        <span className="text-[9px] font-black uppercase bg-neutral-200 text-neutral-600 px-2 py-0.5 rounded">Ayud.</span>
+                                                        <span className="text-[8px] font-black uppercase bg-neutral-200 text-neutral-600 px-1.5 py-0.5 rounded">Ayud.</span>
                                                     )}
                                                     {p.prestamoInfo.es_capital_ajeno && (
-                                                        <span className="text-[9px] font-black uppercase bg-purple-100 text-purple-700 border border-purple-200 px-2 py-0.5 rounded">A</span>
+                                                        <span className="text-[8px] font-black uppercase bg-purple-100 text-purple-700 border border-purple-200 px-1.5 py-0.5 rounded">A</span>
                                                     )}
                                                 </div>
 
                                                 {p.montoIngresadoFisicamenteHoy > 0 && (
-                                                    <div className="flex items-center gap-1.5 mt-1.5 flex-wrap">
+                                                    <div className="flex items-center gap-1.5 mt-1 flex-wrap">
                                                         {p.cajaHoy > 0 && (
-                                                            <span className={`text-[9px] font-black uppercase px-2 py-0.5 rounded ${p.prestamoInfo.es_capital_ajeno ? 'bg-purple-100 text-purple-800' : 'bg-blue-100 text-blue-800'}`}>
+                                                            <span className={`text-[9px] font-black uppercase px-1.5 py-0.5 rounded ${p.prestamoInfo.es_capital_ajeno ? 'bg-purple-100 text-purple-800' : 'bg-blue-100 text-blue-800'}`}>
                                                                 {p.prestamoInfo.es_capital_ajeno ? `Cap. Ajeno: $${p.cajaHoy.toFixed(2)}` : `Caja: $${p.cajaHoy.toFixed(2)}`}
                                                             </span>
                                                         )}
                                                         {!p.prestamoInfo.es_capital_ajeno && p.gananciaHoy > 0 && (
-                                                            <span className="text-[9px] font-black uppercase bg-emerald-100 text-emerald-800 px-2 py-0.5 rounded">
+                                                            <span className="text-[9px] font-black uppercase bg-emerald-100 text-emerald-800 px-1.5 py-0.5 rounded">
                                                                 Ganancia: +${p.gananciaHoy.toFixed(2)}
                                                             </span>
                                                         )}
                                                         {p.prestamoInfo.es_capital_ajeno && p.gananciaAjenaHoy > 0 && (
-                                                            <span className="text-[9px] font-black uppercase bg-purple-200 text-purple-900 px-2 py-0.5 rounded">
+                                                            <span className="text-[9px] font-black uppercase bg-purple-200 text-purple-900 px-1.5 py-0.5 rounded">
                                                                 Gan. Ajena: +${p.gananciaAjenaHoy.toFixed(2)}
                                                             </span>
                                                         )}
@@ -583,22 +583,22 @@ export default function CalendarioCobros() {
                                                 )}
                                             </div>
 
-                                            <div className="flex items-center gap-3 shrink-0">
+                                            <div className="flex items-center gap-2.5 shrink-0">
                                                 {p.estadoDisplay === 'pagado' && (
                                                     <div className="text-right flex flex-col items-end">
-                                                        <span className="font-black text-green-600 text-base tabular-nums leading-tight">
+                                                        <span className="font-black text-green-600 text-sm sm:text-base tabular-nums leading-tight">
                                                             ${p.montoIngresadoFisicamenteHoy > 0 ? p.montoIngresadoFisicamenteHoy.toFixed(2) : Number(p.prestamoInfo.valor_cuota).toFixed(2)}
                                                         </span>
                                                         {p.horaFormateada && (
-                                                            <span className="text-[9px] font-bold text-gray-400 flex items-center gap-0.5">
-                                                                <svg className="w-3 h-3" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M12 8v4l3 3m6-3a9 9 0 11-18 0 9 9 0 0118 0z" /></svg>
+                                                            <span className="text-[8px] font-bold text-gray-400 flex items-center gap-0.5">
+                                                                <svg className="w-2.5 h-2.5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M12 8v4l3 3m6-3a9 9 0 11-18 0 9 9 0 0118 0z" /></svg>
                                                                 {p.horaFormateada}
                                                             </span>
                                                         )}
-                                                        {p.cuotasPagadasHoy > 1 && <span className="block text-[9px] font-black text-green-700 uppercase">{p.cuotasPagadasHoy} cuotas</span>}
+                                                        {p.cuotasPagadasHoy > 1 && <span className="block text-[8px] font-black text-green-700 uppercase">{p.cuotasPagadasHoy} cuotas</span>}
                                                     </div>
                                                 )}
-                                                <button onClick={() => abrirCartulina(p.prestamoInfo)} className="bg-white text-amber-700 hover:bg-amber-50 font-black tracking-widest uppercase text-[10px] px-3.5 py-2 rounded-lg transition-colors border border-amber-200 shadow-sm">
+                                                <button onClick={() => abrirCartulina(p.prestamoInfo)} className="bg-white text-amber-700 hover:bg-amber-50 font-black tracking-widest uppercase text-[10px] px-3 py-1.5 rounded-lg transition-colors border border-amber-200 shadow-sm">
                                                     Abrir
                                                 </button>
                                             </div>
