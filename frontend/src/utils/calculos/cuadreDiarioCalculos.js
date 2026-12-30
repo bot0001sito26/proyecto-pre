@@ -200,9 +200,12 @@ export async function obtenerCuadreConsolidadoPorFecha(prestamistaId, fechaSelec
                 ? montoCobrado
                 : Number(cobrosHoy.reduce((sum, d) => sum + Number(d.parteCapital || 0), 0).toFixed(2));
 
-            const gananciaHoy = esAjeno
-                ? 0
-                : Number(cobrosHoy.reduce((sum, d) => sum + Number(d.parteGanancia || 0), 0).toFixed(2));
+            const gananciaCalculada = Number(
+                cobrosHoy.reduce((sum, d) => sum + Number(d.parteGanancia || 0), 0).toFixed(2)
+            );
+
+            const gananciaHoy = esAjeno ? 0 : gananciaCalculada;
+            const gananciaAjenaCobro = esAjeno ? gananciaCalculada : 0;
 
             if (montoCobrado > 0) {
                 movimientos.push({
@@ -221,7 +224,10 @@ export async function obtenerCuadreConsolidadoPorFecha(prestamistaId, fechaSelec
                     ajeno: esAjeno ? montoCobrado : 0,
                     gananciaCobros: gananciaHoy,
                     gananciaRenovacion: 0,
-                    ganancia: gananciaHoy
+                    ganancia: gananciaHoy,
+                    gananciaAjenaCobros: gananciaAjenaCobro,
+                    gananciaAjenaRenovacion: 0,
+                    gananciaAjena: gananciaAjenaCobro
                 });
             }
         }
@@ -240,11 +246,11 @@ export async function obtenerCuadreConsolidadoPorFecha(prestamistaId, fechaSelec
                     );
                 }
 
-                if (!esAjeno) {
-                    const gananciaLiberada = Number(
-                        renovacionesHoy.reduce((sum, d) => sum + Number(d.parteGanancia || 0), 0).toFixed(2)
-                    );
+                const gananciaLiberada = Number(
+                    renovacionesHoy.reduce((sum, d) => sum + Number(d.parteGanancia || 0), 0).toFixed(2)
+                );
 
+                if (!esAjeno) {
                     if (gananciaLiberada > 0) {
                         movimientos.push({
                             id: `renov_${prestamo.id}_${fechaSeleccionada}`,
@@ -262,9 +268,35 @@ export async function obtenerCuadreConsolidadoPorFecha(prestamistaId, fechaSelec
                             ajeno: 0,
                             gananciaCobros: 0,
                             gananciaRenovacion: gananciaLiberada,
-                            ganancia: gananciaLiberada
+                            ganancia: gananciaLiberada,
+                            gananciaAjenaCobros: 0,
+                            gananciaAjenaRenovacion: 0,
+                            gananciaAjena: 0
                         });
                     }
+                } else if (saldoCuotasPendientes > 0 || gananciaLiberada > 0) {
+                    movimientos.push({
+                        id: `renov_${prestamo.id}_${fechaSeleccionada}`,
+                        prestamoId: prestamo.id,
+                        clienteNombre: prestamo.clientes?.nombre || 'Cliente',
+                        categoria: diario ? 'diario' : 'periodico',
+                        subtipo: `Renovación ajena (${renovacionesHoy.length} cuota(s) pend. descontadas${gananciaLiberada > 0 ? ` • Ganancia dueño: $${gananciaLiberada.toFixed(2)}` : ''})`,
+                        esRenovacion: true,
+                        esSalida: false,
+                        cobrador: prestamo.cobrador || 'principal',
+                        esAjeno: true,
+                        cobrado: 0,
+                        caja: 0,
+                        salidaCaja: 0,
+                        ajeno: 0,
+                        gananciaCobros: 0,
+                        gananciaRenovacion: 0,
+                        ganancia: 0,
+                        gananciaAjenaCobros: 0,
+                        gananciaAjenaRenovacion: gananciaLiberada,
+                        gananciaAjena: gananciaLiberada,
+                        montoDescontadoCruce: saldoCuotasPendientes
+                    });
                 }
             }
         }
@@ -281,6 +313,7 @@ export async function obtenerCuadreConsolidadoPorFecha(prestamistaId, fechaSelec
         const esAjeno = Boolean(p.es_capital_ajeno);
         const esInteres = mov.tipo === 'pago_interes';
         const ganancia = esInteres && !esAjeno ? monto : 0;
+        const gananciaAjena = esInteres && esAjeno ? monto : 0;
 
         movimientos.push({
             id: `mov_${mov.id}`,
@@ -298,7 +331,10 @@ export async function obtenerCuadreConsolidadoPorFecha(prestamistaId, fechaSelec
             ajeno: esAjeno ? monto : 0,
             gananciaCobros: ganancia,
             gananciaRenovacion: 0,
-            ganancia
+            ganancia,
+            gananciaAjenaCobros: gananciaAjena,
+            gananciaAjenaRenovacion: 0,
+            gananciaAjena
         });
     });
 
@@ -349,6 +385,9 @@ export async function obtenerCuadreConsolidadoPorFecha(prestamistaId, fechaSelec
                 gananciaCobros: 0,
                 gananciaRenovacion: 0,
                 ganancia: 0,
+                gananciaAjenaCobros: 0,
+                gananciaAjenaRenovacion: 0,
+                gananciaAjena: 0,
                 montoDescontadoCruce: capitalPendiente
             });
         }
@@ -406,7 +445,10 @@ export async function obtenerCuadreConsolidadoPorFecha(prestamistaId, fechaSelec
             ajeno: esAjeno ? efectivoEntregado : 0,
             gananciaCobros: 0,
             gananciaRenovacion: 0,
-            ganancia: 0
+            ganancia: 0,
+            gananciaAjenaCobros: 0,
+            gananciaAjenaRenovacion: 0,
+            gananciaAjena: 0
         });
     });
 
@@ -426,6 +468,9 @@ export function resumirMovimientosCuadre(movimientos = []) {
         gananciaCobros: 0,
         gananciaRenovacion: 0,
         gananciaTotal: 0,
+        gananciaAjenaCobros: 0,
+        gananciaAjenaRenovacion: 0,
+        gananciaAjenaTotal: 0,
         cantidadCobros: 0,
         cantidadSalidas: 0,
         cantidadRenovaciones: 0
@@ -446,6 +491,9 @@ export function resumirMovimientosCuadre(movimientos = []) {
         res.gananciaCobros += m.gananciaCobros;
         res.gananciaRenovacion += m.gananciaRenovacion;
         res.gananciaTotal += m.ganancia;
+        res.gananciaAjenaCobros += Number(m.gananciaAjenaCobros || 0);
+        res.gananciaAjenaRenovacion += Number(m.gananciaAjenaRenovacion || 0);
+        res.gananciaAjenaTotal += Number(m.gananciaAjena || 0);
 
         if (m.esRenovacion) {
             res.cantidadRenovaciones += 1;
@@ -465,6 +513,9 @@ export function resumirMovimientosCuadre(movimientos = []) {
     res.gananciaCobros = Number(res.gananciaCobros.toFixed(2));
     res.gananciaRenovacion = Number(res.gananciaRenovacion.toFixed(2));
     res.gananciaTotal = Number(res.gananciaTotal.toFixed(2));
+    res.gananciaAjenaCobros = Number(res.gananciaAjenaCobros.toFixed(2));
+    res.gananciaAjenaRenovacion = Number(res.gananciaAjenaRenovacion.toFixed(2));
+    res.gananciaAjenaTotal = Number(res.gananciaAjenaTotal.toFixed(2));
 
     return res;
 }

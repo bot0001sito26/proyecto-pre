@@ -59,6 +59,7 @@ export function generarCuadreDiarioPDF({
     const totalGananciaDia = Number(
         (Number(resumen.gananciaCobros || 0) + Number(resumen.gananciaRenovacion || 0)).toFixed(2)
     );
+    const totalGananciaAjenaDia = Number(resumen.gananciaAjenaTotal || 0);
 
     const flujoNetoPropio = flujoNetoRealCaja ?? Number(
         (Number(resumen.cajaPropia || 0) - Number(resumen.salidaPropia || 0) - Number(resumen.gananciaRenovacion || 0)).toFixed(2)
@@ -201,7 +202,7 @@ export function generarCuadreDiarioPDF({
     }
 
     const detalleGanancia = totalGananciaDia === 0
-        ? 'Sin ganancia registrada en el día'
+        ? 'Sin ganancia propia registrada en el día'
         : [
             `Cobros: ${money(resumen.gananciaCobros)}${categoriaFiltro === 'todos' && resumen.gananciaCobros > 0
                 ? ` (Diarios ${money(gananciaCobrosDiarios)} | Periódicos ${money(gananciaCobrosPeriodicos)})`
@@ -211,10 +212,23 @@ export function generarCuadreDiarioPDF({
         ].filter(Boolean).join(' • ');
 
     filasResumen.push([
-        'Ganancia del Día (aparte)',
+        'Ganancia Propia (aparte)',
         detalleGanancia,
         `+${money(totalGananciaDia)}`
     ]);
+
+    if (totalGananciaAjenaDia > 0) {
+        const detalleAjena = [
+            Number(resumen.gananciaAjenaCobros || 0) > 0 ? `Cobros: ${money(resumen.gananciaAjenaCobros)}` : null,
+            Number(resumen.gananciaAjenaRenovacion || 0) > 0 ? `Renov.: ${money(resumen.gananciaAjenaRenovacion)}` : null
+        ].filter(Boolean).join(' • ');
+
+        filasResumen.push([
+            'Ganancia Ajena (Dueño)',
+            detalleAjena,
+            `+${money(totalGananciaAjenaDia)}`
+        ]);
+    }
 
     autoTable(doc, {
         startY: cursorY,
@@ -267,9 +281,12 @@ export function generarCuadreDiarioPDF({
             } else if (label.startsWith('⚠ Diferencia')) {
                 data.cell.styles.fillColor = [254, 243, 199];
                 data.cell.styles.textColor = [146, 64, 14];
-            } else if (label.startsWith('Ganancia del Día')) {
+            } else if (label.startsWith('Ganancia Propia')) {
                 data.cell.styles.fillColor = [236, 253, 245];
                 if (data.column.index === 2) data.cell.styles.textColor = [4, 120, 87];
+            } else if (label.startsWith('Ganancia Ajena')) {
+                data.cell.styles.fillColor = [243, 232, 255];
+                if (data.column.index === 2) data.cell.styles.textColor = [107, 33, 168];
             }
         }
     });
@@ -321,7 +338,9 @@ export function generarCuadreDiarioPDF({
                 m.subtipo,
                 money(m.cobrado),
                 money(m.caja),
-                m.gananciaCobros > 0 ? `+${money(m.gananciaCobros)}` : '$0.00'
+                m.esAjeno
+                    ? (m.gananciaAjenaCobros > 0 ? `+${money(m.gananciaAjenaCobros)} (A)` : '$0.00')
+                    : (m.gananciaCobros > 0 ? `+${money(m.gananciaCobros)}` : '$0.00')
             ]);
 
             bodyCobros.push([
@@ -354,18 +373,20 @@ export function generarCuadreDiarioPDF({
                 },
                 columnStyles: {
                     0: { cellWidth: 7, halign: 'center' },
-                    1: { cellWidth: 44, fontStyle: 'bold' },
+                    1: { cellWidth: 42, fontStyle: 'bold' },
                     2: { cellWidth: 18 },
                     3: { cellWidth: 14 },
                     4: { cellWidth: 'auto' },
-                    5: { cellWidth: 20, halign: 'right', fontStyle: 'bold' },
-                    6: { cellWidth: 20, halign: 'right', textColor: [30, 58, 138] },
-                    7: { cellWidth: 20, halign: 'right', textColor: [4, 120, 87] }
+                    5: { cellWidth: 19, halign: 'right', fontStyle: 'bold' },
+                    6: { cellWidth: 19, halign: 'right', textColor: [30, 58, 138] },
+                    7: { cellWidth: 23, halign: 'right', textColor: [4, 120, 87] }
                 },
                 didParseCell: (data) => {
                     if (data.section === 'body' && data.row.index === bodyCobros.length - 1) {
                         data.cell.styles.fillColor = [243, 244, 246];
                         data.cell.styles.fontStyle = 'bold';
+                    } else if (data.section === 'body' && data.row.raw?.[3] === 'Ajeno' && data.column.index === 7) {
+                        data.cell.styles.textColor = [107, 33, 168];
                     }
                 }
             });
@@ -438,7 +459,7 @@ export function generarCuadreDiarioPDF({
             cursorY = doc.lastAutoTable.finalY + 6;
         }
 
-        // C) Renovaciones de esta cartera
+        // C) Renovaciones de esta cartera (incluye ajenas claramente marcadas)
         if (renovaciones.length > 0) {
             verificarSaltoPagina(26);
             doc.setFont('helvetica', 'bold');
@@ -448,32 +469,38 @@ export function generarCuadreDiarioPDF({
             cursorY += 2.5;
 
             const totGananciaRenov = renovaciones.reduce((s, m) => s + Number(m.gananciaRenovacion || 0), 0);
-            const totCruceRenov = renovaciones.reduce((s, m) => s + Number(m.montoDescontadoCruce || 0), 0);
+            const totGananciaRenovAjena = renovaciones.reduce((s, m) => s + Number(m.gananciaAjenaRenovacion || 0), 0);
 
             const bodyRenovaciones = renovaciones.map((m, idx) => [
                 String(idx + 1),
                 m.clienteNombre,
                 m.cobrador === 'ayudante' ? 'Ayudante' : 'Principal',
+                m.esAjeno ? 'Ajeno' : 'Propio',
                 m.subtipo,
-                m.gananciaRenovacion > 0
-                    ? `+${money(m.gananciaRenovacion)}`
-                    : `-${money(m.montoDescontadoCruce || 0)} cruce`
+                m.esAjeno
+                    ? (m.gananciaAjenaRenovacion > 0
+                        ? `+${money(m.gananciaAjenaRenovacion)} (Dueño)`
+                        : `-${money(m.montoDescontadoCruce || 0)} cruce`)
+                    : (m.gananciaRenovacion > 0
+                        ? `+${money(m.gananciaRenovacion)}`
+                        : `-${money(m.montoDescontadoCruce || 0)} cruce`)
             ]);
 
             bodyRenovaciones.push([
                 '',
-                'SUBTOTAL RENOVACIONES',
+                'SUBTOTAL RENOVACIONES (Propio)',
                 '',
-                `${renovaciones.length} renovación(es)`,
-                totGananciaRenov > 0
-                    ? `+${money(totGananciaRenov)}`
-                    : `-${money(totCruceRenov)} cruce`
+                '',
+                totGananciaRenovAjena > 0
+                    ? `${renovaciones.length} mov. • Ajena dueño: +${money(totGananciaRenovAjena)}`
+                    : `${renovaciones.length} renovación(es)`,
+                `+${money(totGananciaRenov)}`
             ]);
 
             autoTable(doc, {
                 startY: cursorY,
                 margin: { left: marginX, right: marginX },
-                head: [['#', 'Cliente', 'Cobrador', 'Detalle', 'Ganancia / Cruce']],
+                head: [['#', 'Cliente', 'Cobrador', 'Cap.', 'Detalle', 'Ganancia / Cruce']],
                 body: bodyRenovaciones,
                 theme: 'striped',
                 headStyles: {
@@ -489,15 +516,19 @@ export function generarCuadreDiarioPDF({
                 },
                 columnStyles: {
                     0: { cellWidth: 7, halign: 'center' },
-                    1: { cellWidth: 46, fontStyle: 'bold' },
-                    2: { cellWidth: 20 },
-                    3: { cellWidth: 'auto' },
-                    4: { cellWidth: 28, halign: 'right', fontStyle: 'bold', textColor: [146, 64, 14] }
+                    1: { cellWidth: 38, fontStyle: 'bold' },
+                    2: { cellWidth: 18 },
+                    3: { cellWidth: 14 },
+                    4: { cellWidth: 'auto' },
+                    5: { cellWidth: 30, halign: 'right', fontStyle: 'bold', textColor: [146, 64, 14] }
                 },
                 didParseCell: (data) => {
                     if (data.section === 'body' && data.row.index === bodyRenovaciones.length - 1) {
                         data.cell.styles.fillColor = [255, 251, 235];
                         data.cell.styles.fontStyle = 'bold';
+                    } else if (data.section === 'body' && data.row.raw?.[3] === 'Ajeno') {
+                        data.cell.styles.fillColor = [243, 232, 255];
+                        if (data.column.index === 5) data.cell.styles.textColor = [107, 33, 168];
                     }
                 }
             });

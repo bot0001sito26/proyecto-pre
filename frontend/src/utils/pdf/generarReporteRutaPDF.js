@@ -25,11 +25,14 @@ const etiquetaModalidadCorta = (prestamo) => {
     return prestamo.frecuencia ? prestamo.frecuencia.charAt(0).toUpperCase() + prestamo.frecuencia.slice(1, 5) : 'Diario';
 };
 
-export const generarReporteRutaPDF = (pagos, fecha, totalEsperado, totalCobrado) => {
+export const generarReporteRutaPDF = (pagos, fecha, totalEsperado, totalCobrado, resumenExtra = {}) => {
     if (!pagos || pagos.length === 0) {
         alert("No hay datos para exportar.");
         return;
     }
+    const totalAjenoCobrado = Number(resumenExtra.totalAjenoCobrado || 0);
+    const totalGananciaAjena = Number(resumenExtra.totalGananciaAjena || 0);
+
     const doc = new jsPDF();
     doc.setFontSize(22);
     doc.setTextColor(245, 158, 11);
@@ -60,11 +63,13 @@ export const generarReporteRutaPDF = (pagos, fecha, totalEsperado, totalCobrado)
             cantidadCuotas = p.cuotasPagadasHoy || (valorCuotaNum > 0 ? Math.max(1, Math.round(montoRecibidoNum / valorCuotaNum)) : 1);
         }
 
+        const esAjeno = Boolean(p.prestamos.es_capital_ajeno);
+        const nombreMostrar = esAjeno ? `${p.prestamos.clientes.nombre} (A)` : p.prestamos.clientes.nombre;
         const motivoTexto = p.notas || '';
 
         tableRows.push([
             index + 1,
-            p.prestamos.clientes.nombre,
+            nombreMostrar,
             p.prestamos.clientes.telefono || 'S/N',
             modalidadTexto,
             `$${cuotaBase}`,
@@ -84,12 +89,13 @@ export const generarReporteRutaPDF = (pagos, fecha, totalEsperado, totalCobrado)
         styles: { fontSize: 8, cellPadding: 2 },
         alternateRowStyles: { fillColor: [250, 250, 250] },
         columnStyles: {
-            0: { cellWidth: 8 }, 1: { cellWidth: 35 }, 2: { cellWidth: 20 },
+            0: { cellWidth: 8 }, 1: { cellWidth: 38 }, 2: { cellWidth: 20 },
             3: { cellWidth: 16 }, 4: { cellWidth: 15 }, 5: { cellWidth: 12, halign: 'center' },
             6: { cellWidth: 18, fontStyle: 'bold' }, 7: { cellWidth: 18 }, 8: { cellWidth: 'auto' }
         },
         didParseCell: function (data) {
             if (data.section === 'body') {
+                const esFilaAjena = String(data.row.raw[1] || '').endsWith('(A)');
                 if (data.row.raw[7] === 'Pagado') {
                     data.cell.styles.fillColor = [240, 253, 244];
                     if (data.column.index === 6) data.cell.styles.textColor = [22, 163, 74];
@@ -100,12 +106,16 @@ export const generarReporteRutaPDF = (pagos, fecha, totalEsperado, totalCobrado)
                     data.cell.styles.fillColor = [254, 242, 242];
                     if (data.column.index === 7) data.cell.styles.textColor = [220, 38, 38];
                 }
+                if (esFilaAjena && data.column.index === 1) {
+                    data.cell.styles.textColor = [107, 33, 168];
+                    data.cell.styles.fontStyle = 'bold';
+                }
             }
         }
     });
 
     let finalY = doc.lastAutoTable?.finalY || 35;
-    if (finalY + 30 > doc.internal.pageSize.getHeight()) { doc.addPage(); finalY = 20; }
+    if (finalY + 45 > doc.internal.pageSize.getHeight()) { doc.addPage(); finalY = 20; }
 
     doc.setFontSize(12);
     doc.setTextColor(50, 50, 50);
@@ -113,6 +123,19 @@ export const generarReporteRutaPDF = (pagos, fecha, totalEsperado, totalCobrado)
     doc.setFontSize(14);
     doc.setTextColor(16, 185, 129);
     doc.text(`Dinero Físico Ingresado (Total Cobrado): $${Number(totalCobrado).toFixed(2)}`, 14, finalY + 25);
+
+    let extraY = finalY + 34;
+    if (totalAjenoCobrado > 0) {
+        doc.setFontSize(10);
+        doc.setTextColor(107, 33, 168);
+        doc.text(`Capital Ajeno Cobrado (A): $${totalAjenoCobrado.toFixed(2)}`, 14, extraY);
+        extraY += 7;
+    }
+    if (totalGananciaAjena > 0) {
+        doc.setFontSize(10);
+        doc.setTextColor(126, 34, 206);
+        doc.text(`Ganancia Ajena del Día (Dueño): +$${totalGananciaAjena.toFixed(2)}`, 14, extraY);
+    }
 
     agregarPaginacion(doc);
     doc.save(`Anubis_Ruta_${fecha}.pdf`);
