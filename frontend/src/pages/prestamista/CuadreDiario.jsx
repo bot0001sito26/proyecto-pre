@@ -202,13 +202,35 @@ export default function CuadreDiario() {
     );
 
     const flujoNetoPropio = useMemo(
-        () => Number((resumen.cajaPropia - resumen.salidaPropia - resumen.gananciaRenovacion).toFixed(2)),
-        [resumen.cajaPropia, resumen.salidaPropia, resumen.gananciaRenovacion]
+        () => Number((
+            resumen.cajaPropia
+            - resumen.salidaPropia
+            - resumen.gananciaRenovacion
+            + (resumen.cruceAjenoAPropio || 0)
+            - (resumen.crucePropioAAjeno || 0)
+        ).toFixed(2)),
+        [
+            resumen.cajaPropia,
+            resumen.salidaPropia,
+            resumen.gananciaRenovacion,
+            resumen.cruceAjenoAPropio,
+            resumen.crucePropioAAjeno
+        ]
     );
 
     const flujoNetoAjeno = useMemo(
-        () => Number((resumen.ajeno - resumen.salidaAjena).toFixed(2)),
-        [resumen.ajeno, resumen.salidaAjena]
+        () => Number((
+            resumen.ajeno
+            - resumen.salidaAjena
+            - (resumen.cruceAjenoAPropio || 0)
+            + (resumen.crucePropioAAjeno || 0)
+        ).toFixed(2)),
+        [
+            resumen.ajeno,
+            resumen.salidaAjena,
+            resumen.cruceAjenoAPropio,
+            resumen.crucePropioAAjeno
+        ]
     );
 
     const mostrarInyecciones = inyeccionesDia > 0 && categoriaFiltro === 'todos' && cobradorFiltro === 'todos';

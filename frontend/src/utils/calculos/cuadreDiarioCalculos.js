@@ -241,8 +241,12 @@ export async function obtenerCuadreConsolidadoPorFecha(prestamistaId, fechaSelec
                 );
 
                 if (clienteId && saldoCuotasPendientes > 0) {
-                    descuentoRenovacionPorCliente[clienteId] = Number(
-                        ((descuentoRenovacionPorCliente[clienteId] || 0) + saldoCuotasPendientes).toFixed(2)
+                    if (!descuentoRenovacionPorCliente[clienteId]) {
+                        descuentoRenovacionPorCliente[clienteId] = { propio: 0, ajeno: 0 };
+                    }
+                    const clave = esAjeno ? 'ajeno' : 'propio';
+                    descuentoRenovacionPorCliente[clienteId][clave] = Number(
+                        (descuentoRenovacionPorCliente[clienteId][clave] + saldoCuotasPendientes).toFixed(2)
                     );
                 }
 
@@ -362,8 +366,12 @@ export async function obtenerCuadreConsolidadoPorFecha(prestamistaId, fechaSelec
         const capitalPendiente = Number(Math.max(0, capitalOriginal - abonosPrevios).toFixed(2));
 
         if (capitalPendiente > 0) {
-            descuentoRenovacionPorCliente[clienteId] = Number(
-                ((descuentoRenovacionPorCliente[clienteId] || 0) + capitalPendiente).toFixed(2)
+            if (!descuentoRenovacionPorCliente[clienteId]) {
+                descuentoRenovacionPorCliente[clienteId] = { propio: 0, ajeno: 0 };
+            }
+            const clave = p.es_capital_ajeno ? 'ajeno' : 'propio';
+            descuentoRenovacionPorCliente[clienteId][clave] = Number(
+                (descuentoRenovacionPorCliente[clienteId][clave] + capitalPendiente).toFixed(2)
             );
 
             movimientos.push({
@@ -394,7 +402,9 @@ export async function obtenerCuadreConsolidadoPorFecha(prestamistaId, fechaSelec
     });
 
     // 3. Salidas de Caja: préstamos entregados en fechaSeleccionada (usa fecha_desembolso || fecha_inicio)
-    const descuentoPendienteCliente = { ...descuentoRenovacionPorCliente };
+    const descuentoPendienteCliente = Object.fromEntries(
+        Object.entries(descuentoRenovacionPorCliente).map(([cid, vals]) => [cid, { ...vals }])
+    );
 
     prestamos.forEach(p => {
         const fechaDesembolso = obtenerFechaDesembolsoPrestamo(p);
@@ -404,17 +414,27 @@ export async function obtenerCuadreConsolidadoPorFecha(prestamistaId, fechaSelec
         if (capitalNominal <= 0) return;
 
         const clienteId = p.clientes?.id;
-        const descuentoDisponible = clienteId ? (descuentoPendienteCliente[clienteId] || 0) : 0;
-        const descuentoAplicado = Number(Math.min(capitalNominal, descuentoDisponible).toFixed(2));
+        const esAjeno = Boolean(p.es_capital_ajeno);
+        const disp = clienteId && descuentoPendienteCliente[clienteId]
+            ? descuentoPendienteCliente[clienteId]
+            : { propio: 0, ajeno: 0 };
 
-        if (clienteId && descuentoAplicado > 0) {
-            descuentoPendienteCliente[clienteId] = Number(
-                Math.max(0, descuentoDisponible - descuentoAplicado).toFixed(2)
-            );
-        }
+        // Primero consume del mismo origen, luego cruza con el otro origen si hace falta
+        const mismoOrigen = esAjeno ? 'ajeno' : 'propio';
+        const otroOrigen = esAjeno ? 'propio' : 'ajeno';
+
+        const usadoMismo = Number(Math.min(capitalNominal, disp[mismoOrigen]).toFixed(2));
+        disp[mismoOrigen] = Number(Math.max(0, disp[mismoOrigen] - usadoMismo).toFixed(2));
+
+        const restante = Number(Math.max(0, capitalNominal - usadoMismo).toFixed(2));
+        const usadoOtro = Number(Math.min(restante, disp[otroOrigen]).toFixed(2));
+        disp[otroOrigen] = Number(Math.max(0, disp[otroOrigen] - usadoOtro).toFixed(2));
+
+        const descuentoAplicado = Number((usadoMismo + usadoOtro).toFixed(2));
+        const cruceAjenoAPropio = esAjeno ? usadoOtro : 0;   // Viejo Propio → Nuevo Ajeno (+Propio, -Ajeno)
+        const crucePropioAAjeno = !esAjeno ? usadoOtro : 0;  // Viejo Ajeno → Nuevo Propio (-Propio, +Ajeno)
 
         const efectivoEntregado = Number(Math.max(0, capitalNominal - descuentoAplicado).toFixed(2));
-        const esAjeno = Boolean(p.es_capital_ajeno);
         const diario = esPrestamoDiario(p);
         const fechaInicioISO = normalizarFechaISO(p.fecha_inicio);
         const tieneInicioDiferente = fechaInicioISO && fechaInicioISO !== fechaDesembolso;
@@ -422,6 +442,12 @@ export async function obtenerCuadreConsolidadoPorFecha(prestamistaId, fechaSelec
         let subtipoSalida = descuentoAplicado > 0
             ? `Préstamo renovado ($${capitalNominal.toFixed(2)} - $${descuentoAplicado.toFixed(2)} pend.)`
             : 'Préstamo entregado';
+
+        if (cruceAjenoAPropio > 0) {
+            subtipoSalida += ` • Cruce a Propio: +$${cruceAjenoAPropio.toFixed(2)}`;
+        } else if (crucePropioAAjeno > 0) {
+            subtipoSalida += ` • Cruce a Ajeno: +$${crucePropioAAjeno.toFixed(2)}`;
+        }
 
         if (tieneInicioDiferente) {
             subtipoSalida += ` • Inicio contrato: ${formatearCortoLatam(fechaInicioISO)}`;
@@ -442,6 +468,8 @@ export async function obtenerCuadreConsolidadoPorFecha(prestamistaId, fechaSelec
             salidaCaja: efectivoEntregado,
             capitalNominalSalida: capitalNominal,
             descuentoRenovacionSalida: descuentoAplicado,
+            cruceAjenoAPropio,
+            crucePropioAAjeno,
             ajeno: esAjeno ? efectivoEntregado : 0,
             gananciaCobros: 0,
             gananciaRenovacion: 0,
@@ -464,6 +492,8 @@ export function resumirMovimientosCuadre(movimientos = []) {
         salidaCaja: 0,
         salidaPropia: 0,
         salidaAjena: 0,
+        cruceAjenoAPropio: 0,
+        crucePropioAAjeno: 0,
         balanceCaja: 0,
         gananciaCobros: 0,
         gananciaRenovacion: 0,
@@ -481,6 +511,8 @@ export function resumirMovimientosCuadre(movimientos = []) {
             res.salidaCaja += m.salidaCaja;
             if (m.esAjeno) res.salidaAjena += m.salidaCaja;
             else res.salidaPropia += m.salidaCaja;
+            res.cruceAjenoAPropio += Number(m.cruceAjenoAPropio || 0);
+            res.crucePropioAAjeno += Number(m.crucePropioAAjeno || 0);
             res.cantidadSalidas += 1;
             return;
         }
@@ -509,6 +541,8 @@ export function resumirMovimientosCuadre(movimientos = []) {
     res.salidaCaja = Number(res.salidaCaja.toFixed(2));
     res.salidaPropia = Number(res.salidaPropia.toFixed(2));
     res.salidaAjena = Number(res.salidaAjena.toFixed(2));
+    res.cruceAjenoAPropio = Number(res.cruceAjenoAPropio.toFixed(2));
+    res.crucePropioAAjeno = Number(res.crucePropioAAjeno.toFixed(2));
     res.balanceCaja = Number((res.caja - res.salidaCaja).toFixed(2));
     res.gananciaCobros = Number(res.gananciaCobros.toFixed(2));
     res.gananciaRenovacion = Number(res.gananciaRenovacion.toFixed(2));
